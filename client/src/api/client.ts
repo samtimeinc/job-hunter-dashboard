@@ -3,6 +3,7 @@ import type {
   CleanupResponse,
   DashboardPanelsResponse,
   DashboardSettings,
+  JobListResponse,
   ScanResult,
   StatsResponse,
 } from '@jobhunt/shared';
@@ -28,6 +29,13 @@ export const api = {
   /** Hide one job from the default views (204 No Content on success). */
   hideJob: (id: string) =>
     request<void>(`/api/jobs/${encodeURIComponent(id)}/hide`, { method: 'POST' }),
+  /** Restore a hidden job (204 No Content on success). */
+  unhideJob: (id: string) =>
+    request<void>(`/api/jobs/${encodeURIComponent(id)}/hide`, { method: 'DELETE' }),
+  /** One page of the hidden-jobs list, most recently hidden first. The hook
+   *  pages through with this until it has everything. */
+  getHiddenJobs: (page: number) =>
+    request<JobListResponse>(`/api/jobs?visibility=hidden&pageSize=200&page=${page}`),
   getSettings: () => request<DashboardSettings>('/api/settings'),
   saveSettings: (body: DashboardSettings) =>
     request<DashboardSettings>('/api/settings', {

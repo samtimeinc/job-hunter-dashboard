@@ -58,8 +58,12 @@ export async function listJobs(filters: JobFilters = {}): Promise<JobListRespons
       .from(schema.jobs)
       .where(where)
       .orderBy(
-        // Unreviewed jobs first (the "new" badge), then newest postings
-        asc(schema.jobs.acknowledgedAt),
+        // Hidden view: most recently hidden first, so an accidental hide is
+        // right at the top of the Hidden tab. Otherwise: unreviewed jobs
+        // first (the "new" badge), then newest postings.
+        ...(filters.visibility === 'hidden'
+          ? [desc(schema.jobs.hiddenAt)]
+          : [asc(schema.jobs.acknowledgedAt)]),
         desc(schema.jobs.postedAt),
         desc(schema.jobs.firstSeenAt),
       )

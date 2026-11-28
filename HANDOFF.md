@@ -24,11 +24,16 @@
   `cleanupExpiredJobs()` in `server/src/db/queries/cleanup.ts`. Complements
   the per-scan `deactivateStaleJobs(60)` soft-expire — that hides >60d rows,
   the weekly cleanup deletes them at 180d.
-- ✅ **Consumer 1 (human)** — dashboard is exactly two panels served by
-  `GET /api/panels`: **4 best fits** (mechanical harvest-criteria score with
-  an explainable breakdown) and **4 closest to expiration** (real `closesAt`
-  soonest-first; honest "longest posted" backfill — never a fake "expires
-  tomorrow").
+- ✅ **Consumer 1 (human)** — dashboard is a 3-way toggle (Best fits /
+  Closing soon / Hidden, persisted in localStorage) filling a 4×4 grid with
+  16 cards of the chosen category. Best fits + closing soon come from
+  `GET /api/panels` (PANEL_SIZE=16; mechanical harvest-criteria score with an
+  explainable breakdown; real `closesAt` soonest-first with honest "longest
+  posted" backfill — never a fake "expires tomorrow"). The Hidden tab lists
+  ALL hidden rows via `GET /api/jobs?visibility=hidden` (most recently hidden
+  first) with ↺ restore on each card; `hiddenCount` on `/api/jobs/stats`
+  powers the toggle's count badge. Card actions (✕ hide / ↺ restore) confirm
+  via an in-card slide-in panel, not native confirm().
 - ✅ **Consumer 2 (agent)** — `/api/agent` **v2** (key-gated REST + MCP
   stdio): `newSince`, eligibility bucket, career-stage seniorities,
   `sort=closing_soon`, and the `POST /jobs/:id/ack` "reviewed by agent"

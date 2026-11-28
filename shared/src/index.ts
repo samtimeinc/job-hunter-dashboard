@@ -129,6 +129,9 @@ export interface StatsResponse {
   newSinceLastVisit: number;
   bySource: Record<string, number>;
   targetCompanyCount: number;
+  /** Active rows currently hidden from the default views — powers the
+   *  count badge on the dashboard's Hidden tab. */
+  hiddenCount: number;
 }
 
 export interface ScanResult {

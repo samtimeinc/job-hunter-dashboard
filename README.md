@@ -25,9 +25,12 @@ and the tank itself (see "Retarget" below).
   ▼
 [Neon Postgres "tank"]        idempotent upserts, 60-day auto-deactivation
   │
-  ├── [Consumer 1: human]     GET /api/panels → exactly two panels:
-  │                             • 4 best fits (mechanical harvest-criteria score)
-  │                             • 4 closest to expiration (honestly labelled)
+  ├── [Consumer 1: human]     tabbed dashboard — a 3-way toggle (Best fits /
+  │                             Closing soon / Hidden) fills a 4×4 grid with
+  │                             16 cards of the chosen category:
+  │                             • Best fits (mechanical harvest-criteria score)
+  │                             • Closing soon (honestly labelled)
+  │                             • Hidden — every hidden row, restorable
   └── [Consumer 2: agent]     GET /api/agent (key-gated REST + MCP stdio)
                                 filters: newSince, eligible, seniorities,
                                 sort=closing_soon · ack endpoint for "reviewed"
@@ -225,7 +228,7 @@ the next section and in `openapi/agent.json`):
 | `GET`    | `/api/health`             | —                                            | Liveness probe                                                              |
 | `GET`    | `/api/panels`             | —                                            | The two dashboard panels: 4 best fits + 4 closing soon                      |
 | `GET`    | `/api/jobs`               | —                                            | Filtered job list (`search`, `sources`, `workModes`, `postedWithinDays`, `companyScope`, `visibility`, `page`, `pageSize`) |
-| `GET`    | `/api/jobs/stats`         | —                                            | Header counts (total, new-since-last-visit, by source, watchlist)           |
+| `GET`    | `/api/jobs/stats`         | —                                            | Header counts (total, new-since-last-visit, hidden, by source, watchlist)   |
 | `POST`   | `/api/jobs/acknowledge`   | —                                            | Mark everything seen — clears the "new" badge                               |
 | `POST`   | `/api/jobs/:id/hide`      | —                                            | Hide one job from default views                                             |
 | `DELETE` | `/api/jobs/:id/hide`      | —                                            | Unhide a hidden job                                                         |

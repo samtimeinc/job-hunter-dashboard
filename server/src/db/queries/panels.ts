@@ -3,9 +3,9 @@ import type { DashboardPanelsResponse, FitJob, PanelJob } from '@jobhunt/shared'
 import { db, schema } from '../client.js';
 import { getDashboardSettings } from './settings.js';
 
-/** Panel sizes — the dashboard shows exactly these, per the approved vision:
- *  "4 best fits" and "4 jobs closest to expiration". */
-const PANEL_SIZE = 4;
+/** Panel size — the dashboard's tabbed view shows 16 cards per panel in a
+ *  4×4 grid (2026-11: grew from the original 4-card two-column layout). */
+const PANEL_SIZE = 16;
 /** Candidate pool fetched for fit scoring. The tank is small (a few hundred
  *  live rows); a bounded recent slice keeps scoring O(1) in practice. */
 const FIT_CANDIDATE_POOL = 300;
