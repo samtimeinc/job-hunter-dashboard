@@ -94,7 +94,22 @@ export async function fetchJson<T>(
       headers: { Accept: 'application/json', ...(init.headers ?? {}) },
     });
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status} ${res.statusText} for ${url}`);
+      // Include the response body's message when there is one — provider
+      // errors (RapidAPI quota/plan 429s, ATS 4xx JSON) carry the actual
+      // reason there, and a bare "HTTP 429" sent us chasing the wrong theory
+      // for a day (2026-11-28).
+      const body = await res.text().catch(() => '');
+      let detail = '';
+      if (body) {
+        try {
+          const parsed = JSON.parse(body) as { message?: string; error?: string };
+          detail = parsed.message ?? parsed.error ?? '';
+        } catch {
+          detail = body.slice(0, 200);
+        }
+        detail = detail ? ` — ${detail}` : ` — ${body.slice(0, 200)}`;
+      }
+      throw new Error(`HTTP ${res.status} ${res.statusText} for ${url}${detail}`);
     }
     return (await res.json()) as T;
   } finally {
