@@ -41,9 +41,15 @@
   - Remotive ✅ · Adzuna ✅ (fix: single geo query + `what_or` — the old
     13-parallel-location query tripped 429s) · USAJOBS ✅ (fix: one query
     per keyword — a space-joined keyword list ANDs to nothing).
-  - **Active Jobs DB (RapidAPI) ❌ 429** — subscription/quota lapsed over
-    the idle months. Re-subscribe on the RapidAPI marketplace to restore.
-    The scraper degrades cleanly without it.
+  - **Active Jobs DB (RapidAPI) ⚠️ monthly quota exhausted** — subscription
+    is ACTIVE (user confirmed BASIC on the marketplace). The 429 body
+    (surfaced in scan logs since 2026-11-28) reads "exceeded the MONTHLY
+    quota for Jobs on your current plan, BASIC": the quota counts ROWS, and
+    the first two IT-retarget scans pulled 100 rows each — the broad
+    IT keyword OR matches far more per scan than the old SWE keywords did.
+    `limit=8`/scan + `ai_experience_level=0-2` now keep a day under the
+    whole month's cap (~240/30 scans); access resumes at the next monthly
+    reset (subscription anniversary — check Usage on the plan page).
   - **The Muse — removed.** Its public jobs API was retired (Cloudflare
     challenge + every endpoint 404s). Hacker News "Who is hiring?" also
     removed (SWE-only by format).
