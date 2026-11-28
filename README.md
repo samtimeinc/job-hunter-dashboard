@@ -1,45 +1,65 @@
-# Job Hunt Dashboard
+# Job Tank & Dashboard
 
-Personal job-hunting dashboard for **React / Node / TypeScript** roles in
-**Seattle** and **Remote**, with direct scrapers for **32 target companies**
-and six aggregator sources.
+Personal job-harvesting **tank** with two thin consumers. One daily scan
+harvests **early-career IT roles in Washington State** into Neon Postgres;
+the human dashboard shows exactly two panels, and an external AI agent pulls
+candidates through the key-gated `/api/agent` surface (REST + MCP stdio).
+
+> **The dashboard never applies to jobs and never records application
+> statuses.** Aggregator rows are LEADS — employer/ATS-posting URLs are
+> canonical, and live-posting verification is the agent's job downstream.
+
+Repurposed 2026-11-27 from the original React/Node/TypeScript SWE harvest —
+all legacy SWE targeting was removed from code, the runtime settings store,
+and the tank itself (see "Retarget" below).
 
 ---
 
-## ✨ Features
+## ✨ How it works
 
-- **Hybrid job sourcing** — aggregators + direct career-page fetchers. No
-  ToS-violating scraping of LinkedIn/Indeed.
-  - **Remotive** — remote-only, no key required
-  - **Adzuna** — has salary data (free API key)
-  - **Active Jobs DB** via RapidAPI (Fantastic.Jobs) — hourly-refreshed
-    index of jobs from 200k+ company career pages, 55+ ATS platforms
-    (Greenhouse/Lever/Workday/iCIMS/…), plus LinkedIn/Wellfound/YC.
-    AI-enriched with salary, work-arrangement, and seniority. Replaces
-    JSearch, which silently returned empty results when its upstream
-    scraper (Google for Jobs) hiccupped.
-  - **Hacker News "Who is hiring?"** — monthly YC-startup megathread; no
-    API key needed; rich with seed-to-Series-B companies that rarely
-    appear on commercial aggregators
-  - **The Muse** — employer-curated job board with rich company profiles
-    (free API key, email signup)
-  - **USAJOBS** — official federal government SWE roles (cleared/contractor
-    positions, free API key)
-  - **Greenhouse**, **Ashby**, **Lever**, **Workday** — direct career-page
-    fetchers for target companies
-  - **Playwright** — headless-Chromium scraper for in-house portals
-    (Amazon verified; Microsoft / Starbucks / Google are stubs)
-- **Location filter** — single source of truth in
-  [`scrapers/types.ts`](server/src/scrapers/types.ts). Defaults to
-  `Seattle` + `Remote`; rejects everything else before insert.
-- **Target tracker** — per-job status: _To Apply → Applied → Interviewing_
-- **"New since last visit" badge** + highlighted rows; _Mark all seen_
-  clears it
-- **Filters** — search, work mode, source, posted-window, target-companies-only
-- **Salary honesty** — displayed only when posted by the source, else `N/A`
-- **On-demand + scheduled scans** — manual "Refresh now" button **and**
-  a GitHub Actions schedule at **08:00 & 20:00 UTC** (moved off Vercel cron
-  to dodge the Hobby-tier ~60s serverless cap; see "Cron schedule" below)
+```
+[GitHub Actions daily cron]  ← the ONE producer (scan.yml, 20:00 UTC)
+  │  aggregator APIs (Remotive, Adzuna, Active Jobs DB, USAJOBS)
+  │  + direct ATS scrapers (Greenhouse/Lever/Ashby/Workday templates,
+  │    verified Amazon Playwright adapter; NeoGov/iCIMS/UWHires pending)
+  ▼
+[Neon Postgres "tank"]        idempotent upserts, 60-day auto-deactivation
+  │
+  ├── [Consumer 1: human]     GET /api/panels → exactly two panels:
+  │                             • 4 best fits (mechanical harvest-criteria score)
+  │                             • 4 closest to expiration (honestly labelled)
+  └── [Consumer 2: agent]     GET /api/agent (key-gated REST + MCP stdio)
+                                filters: newSince, eligible, seniorities,
+                                sort=closing_soon · ack endpoint for "reviewed"
+```
+
+### Target (2026-11)
+
+- **Role families** — helpdesk/service desk, IT/technical/desktop support,
+  network tech/admin, system administrator, security/cybersecurity analyst,
+  NOC tech, IT operations. **Entry / early career (0–3 comparable years)** —
+  senior/lead/principal/staff/architect/manager/director rows are rejected at
+  insert by the seniority gate. A preferred cert in a non-senior posting is
+  kept (it lives in the description, not the band).
+- **Location** — Washington State only. On-site/hybrid must sit within ~50
+  driving miles of Tukwila, WA (city allowlist in `eligibility.ts`).
+  Tri-Cities (Richland/Kennewick/Pasco) are explicitly excluded for
+  on-site/hybrid, as are Spokane/Yakima/Bellingham/Vancouver-WA/etc. Remote
+  accepted unless it carries a non-US signal (agent-facing eligibility marks
+  bare "Remote" as `unknown` — the agent must be confident). A WA location is
+  NEVER inferred from an employer HQ or a regional label.
+- **Employers** — WA hospitals, universities, state/local government, credit
+  unions, aerospace and large regional employers (watchlist in
+  `server/src/scrapers/targets.ts`); federal flows through USAJOBS.
+
+### The two filters (intentionally two tiers)
+
+| Filter | Tier | Behaviour |
+| --- | --- | --- |
+| `passesLocationFilter()` in `scrapers/types.ts` | harvest (permissive) | blocks out-of-area inserts; bare "Remote" passes without a non-US signal |
+| `computeLocationEligibility()` in `scrapers/eligibility.ts` | agent (strict) | `eligible` = in-radius WA or explicit-US-remote; `ineligible` = confident out; `unknown` = bare Remote / bare WA → review-needed |
+
+Both share the same WA geography lists, so they cannot drift apart.
 
 ---
 
@@ -47,10 +67,11 @@ and six aggregator sources.
 
 | Layer    | Choice                                                                                 |
 | -------- | -------------------------------------------------------------------------------------- |
-| DB       | PostgreSQL on **Neon** + **Drizzle ORM** (migrations auto-generated — never hand-edit) |
-| Backend  | **Express** + TypeScript, routes in `src/api/`, queries in `src/db/queries/`           |
+| DB       | PostgreSQL on **Neon** + **Drizzle ORM** (schema via `npm run db:push` — never hand-edit `db/migrations`) |
+| Backend  | **Express** + TypeScript, routes in `server/src/api/`, queries in `server/src/db/queries/` |
 | Frontend | **Vite** + React + TypeScript + **Tailwind** (functional components only)              |
-| Deploy   | **Vercel** — frontend at `/`, Express as `/api`, cron worker for scheduled scans       |
+| Deploy   | **Vercel** — static client at `/`, Express mounted at `/api`                            |
+| Scans    | **GitHub Actions** (`.github/workflows/scan.yml`, daily 20:00 UTC) — Vercel Hobby caps serverless at ~60s |
 
 ---
 
@@ -62,49 +83,49 @@ npm install
 
 # 2. Configure env
 cp .env.example .env
-# Fill in DATABASE_URL + SCAN_SECRET, optionally the API keys
+# Fill in DATABASE_URL + SCAN_SECRET (+ AGENT_API_KEY for the agent surface)
 
-# 3. Push DB schema to Neon (auto-generates + applies)
+# 3. Push DB schema to Neon
 npm run db:push
 
 # 4. Dev (server :3001 + client :5173 with API proxy)
 npm run dev
 ```
 
-Open http://localhost:5173.
-
-> If port 5173 is already in use, Vite automatically moves to 5174.
+> This workspace has no local `.env` — scheduled scans and one-shot tank
+> maintenance run on GitHub Actions with repo secrets (see "Tank maintenance").
 
 ---
 
 ## 📁 Layout
 
 ```
-jobhunt-dashboard/
+job-hunter-dashboard/
 ├── api/                   Vercel serverless entries
 │   ├── index.ts              mounts Express at /api
-│   └── cron.ts               cron-triggered scan
-├── client/                React + Vite frontend
+│   └── cron.ts               ad-hoc scan trigger (scans run from Actions)
+├── client/                React + Vite frontend — the two-panel dashboard
 │   └── src/
 │       ├── api/           typed fetch client
-│       ├── components/    job table, badges, filters, stats header
-│       └── hooks/         useJobs, useStats, useSettings
+│       ├── components/    JobCard, StatsHeader, SettingsModal, badges
+│       └── hooks/         usePanels, useStats, useSettings
 ├── server/                Express API + DB + scrapers
 │   ├── src/
+│   │   ├── agent/         MCP stdio adapter (search/get/ack)
 │   │   ├── api/           routes only (per agents.md convention)
 │   │   ├── db/
 │   │   │   ├── queries/   all DB access lives here (per agents.md)
-│   │   │   └── schema.ts  Drizzle schema
+│   │   │   └── schema.ts  Drizzle schema (jobs + settings)
 │   │   └── scrapers/
 │   │       ├── types.ts   shared helpers + passesLocationFilter()
-│   │       ├── targets.ts TARGET_COMPANIES + add-a-company templates
+│   │       ├── eligibility.ts  WA geography + seniority bands + strict bucket
+│   │       ├── targets.ts WA employer watchlist + add-a-company templates
 │   │       └── playwright/  headless browser adapters (Amazon verified)
-│   └── scripts/
-│       ├── run-scan.ts         `npm run scan`
-│       └── prune-locations.ts  `npm run prune:locations`
+│   └── scripts/           one-shot ops scripts (reset-targeting,
+│                          purge-legacy-tank, prune-locations, dump-openapi)
 ├── shared/                shared TS types (source-only; no compiled output)
-├── HANDOFF.md             handoff doc for the next contributor/agent
-└── vercel.json            routes + cron schedule
+├── openapi/agent.json     generated copy of the agent OpenAPI document
+└── vercel.json            routes /api/* (no cron block — scans run on Actions)
 ```
 
 ---
@@ -114,280 +135,147 @@ jobhunt-dashboard/
 | Command                                    | Description                                                       |
 | ------------------------------------------ | ----------------------------------------------------------------- |
 | `npm run dev`                              | Start Express + Vite together                                     |
-| `npm run dev:server`                       | Express only on `:3001`                                           |
-| `npm run dev:client`                       | Vite only                                                         |
 | `npm run typecheck`                        | Typecheck all three workspaces                                    |
 | `npx tsc -p tsconfig.json --noEmit`        | Vercel-path typecheck (covers `api/` — the workspace one doesn't) |
-| `npm test -w server`                       | Run the vitest suite (~214 tests)                                 |
+| `npm run lint`                             | ESLint (CI runs the same)                                         |
+| `npm test -w server`                       | Run the vitest suite                                              |
 | `npm run build`                            | Emit `server/dist` + `client/dist`                                |
-| `npm run scan`                             | One-off scan, prints per-source stats                             |
-| `npm run prune:locations`                  | Delete DB rows that fail the current location filter (idempotent) |
+| `npm run scan`                             | One-off scan (needs `DATABASE_URL`)                               |
+| `npm run prune:locations`                  | Delete DB rows that fail the current location filter              |
 | `npm run db:push`                          | Apply schema changes to Neon                                      |
 | `npm run db:studio`                        | Open Drizzle Studio UI                                            |
+| `npm run mcp -w server`                    | Run the local MCP adapter over stdio                              |
 
 ---
 
-## 🎯 Target companies
+## 🛰 Scheduled scan (GitHub Actions)
 
-**32 direct-scraped companies** across five ATS types, plus **9 badge-only**
-entries. Edit [`server/src/scrapers/targets.ts`](server/src/scrapers/targets.ts) to
-add or remove. The file's top comment has a step-by-step "HOW TO ADD A COMPANY"
-recipe plus TEMPLATE_* blocks at the bottom for each ATS type.
-
-| ATS           | Count | Companies                                                                                          |
-| ------------- | ----- | -------------------------------------------------------------------------------------------------- |
-| Greenhouse    | 15    | Anthropic, Cloudflare, Airtable, Figma, Discord, Smartsheet, Stripe, Robinhood, Coinbase, Datadog, Roblox, Pinterest, Reddit, Airbnb, Lyft |
-| Ashby         | 6     | OpenAI, Vercel, Linear, Notion, Ramp, Scribd                                                       |
-| Lever         | 2     | Getty Images, Relay                                                                                |
-| Workday       | 8     | Concentrix, Amgen, BigCommerce, Quantiphi, BMO, RELX, MillerKnoll, Prudential                      |
-| Playwright    | 1     | Amazon (verified) · Microsoft / Starbucks / Google (unverified stubs)                              |
-| Badge-only    | 9     | Microsoft, Starbucks, Google, PayPal, Etsy, Adobe, Shopify, Atlassian, Uber                        |
-| Deprioritised | 3     | Plaid, Slack (→ Salesforce), Redfin (→ Rocket)                                                     |
-
-**Badge-only** entries get the ★ Watchlist chip in the UI when an aggregator
-(Adzuna / Active Jobs DB / Remotive) returns a role whose company name matches — no
-direct scrape, but they're not zero-coverage.
-
----
-
-## 🛰 Cron schedule (GitHub Actions)
-
-The scan runs **twice daily at 08:00 & 20:00 UTC** via
+The scan runs **once daily at 20:00 UTC** via
 [`.github/workflows/scan.yml`](.github/workflows/scan.yml), which runs
-`npm run scan` directly on the Actions runner and writes to Neon.
+`npm run scan` directly on the Actions runner and writes to Neon. One scan a
+day is deliberate — more is excessive for a single-producer tank.
 
-Why not Vercel cron / `/api/cron`? Vercel Hobby caps Node serverless at ~60s
-(`maxDuration: 120` in `vercel.json` is silently clamped), and the gateway
-hard-cuts the connection there. A full scan fits *on average* but a Neon
-cold-start + one slow fetch can push it over → bare `504` with no response
-body. GitHub Actions has no such limit.
+> Ops note (2026-11-28): the workflow was auto-disabled by GitHub after ~60
+> days of repo inactivity and was re-enabled via the API; if the dashboard
+> goes quiet again, check Actions for `disabled_inactivity` first.
 
-The in-app **"Refresh now"** button still hits `/api/scan` (Express, same
-`SCAN_SECRET` via `X-Scan-Secret`) for on-demand single runs.
+The in-app **"Refresh now"** button hits `/api/scan` (Express, same
+`SCAN_SECRET` via `X-Scan-Secret`) for on-demand runs.
 
 ### Required repo secrets (Settings → Secrets and variables → Actions)
 
-| Secret | Purpose |
-| --- | --- |
-| `DATABASE_URL` | Neon connection string (same as Vercel's). **Required.** |
-| `ADZUNA_APP_ID` / `ADZUNA_API_KEY` | Adzuna aggregator. |
-| `RAPIDAPI_KEY` | Active Jobs DB (shared across RapidAPI providers). |
-| `THEMUSE_API_KEY` | The Muse. |
-| `USAJOBS_API_KEY` | USAJOBS. |
+| Secret | Purpose | Status (verified 2026-11-28) |
+| --- | --- | --- |
+| `DATABASE_URL` | Neon connection string. **Required.** | ✅ alive |
+| `ADZUNA_APP_ID` / `ADZUNA_API_KEY` | Adzuna aggregator. | ✅ working (use ≤1 geo query per scan to stay under rate limits) |
+| `RAPIDAPI_KEY` | Active Jobs DB (shared across RapidAPI providers). | ⚠️ returning 429 — re-subscribe/re-check quota on the RapidAPI marketplace |
+| `USAJOBS_API_KEY` | USAJOBS federal aggregator. | ✅ key accepted (per-keyword queries) |
 
-Scrapers whose key is missing skip cleanly — only `DATABASE_URL` is required
-for the workflow to run.
+Scrapers whose key is missing or failing skip cleanly — only `DATABASE_URL`
+is required for the workflow to run. The Muse is gone entirely: its public
+jobs API was retired (Cloudflare-challenged, all endpoints 404), and
+Hacker News "Who is hiring?" was dropped with the SWE target.
 
 ---
 
-## 🌎 Location filter
+## 🧰 Tank maintenance (one-shot ops)
 
-The single rule is `passesLocationFilter()` in
-[`server/src/scrapers/types.ts`](server/src/scrapers/types.ts).
+[`.github/workflows/maintenance.yml`](.github/workflows/maintenance.yml)
+(Actions → "Tank maintenance" → Run workflow) allowlists four tasks that need
+repo secrets — this is scan/storage ops, **not** a deploy workflow:
 
-- Default allowed list: **`Seattle` + `Remote`**
-- `Remote` token = remote wildcard (matches `workMode === 'remote'` **or** any
-  location containing the substring `remote`)
-- `Seattle` / `Washington` / `WA` aliases expand to known WA cities
-  (Bellevue, Redmond, Kirkland, Spokane, Tacoma, Olympia, …)
-- **DC trap**: bare `Washington` and `\bwa\b` would false-match Washington, DC
-  — explicit rejection kicks in for any location containing
-  `dc` / `d.c.` / `district of columbia`
+| Task | What it does |
+| --- | --- |
+| `db-push` | Applies the Drizzle schema to Neon (`npm run db:push`) |
+| `reset-targeting` | Overwrites the Neon settings store with the IT/WA keyword/location config |
+| `purge-legacy-tank` | Deletes all legacy rows (used 2026-11-28 to drop the 2,430 SWE-era rows) |
+| `prune-locations` | Deletes rows failing the current location filter |
 
-The filter only blocks **new inserts** — existing rows stay until pruned.
-After tightening the rule or shrinking the allowed list:
-
-```bash
-npm run scan              # pull in newly-matching roles
-npm run prune:locations   # delete rows that no longer pass
-```
+Keywords/locations live in the **Neon settings store** (editable at runtime
+via the dashboard's ⚙ Settings modal and `PUT /api/settings`) — the scan
+reads them every run, so changing code alone doesn't retarget the harvest.
 
 ---
 
 ## 🔐 Env vars
 
 See [`.env.example`](.env.example) for the full list. Minimum to boot:
-
-- `DATABASE_URL`
-- `SCAN_SECRET`
-- `AGENT_API_KEY` (only required for the `/api/agent` surface; otherwise it 503s)
-
-Optional (scrapers degrade gracefully when empty):
-
-- `ADZUNA_APP_ID` + `ADZUNA_API_KEY`
-- `RAPIDAPI_KEY` (shared across all RapidAPI providers — subscribe to Active Jobs DB on the marketplace)
-- `THEMUSE_API_KEY`
-- `USAJOBS_API_KEY`
-
-**Never commit `.env`** (it's in `.gitignore`). For Vercel, set
-`DATABASE_URL`, `SCAN_SECRET`,
-`AGENT_API_KEY`, and any aggregator keys in Vercel project settings. **Do not
-define `VITE_AGENT_API_KEY`** — any `VITE_*` var is baked into the client
-bundle. (Scheduled scans run from `.github/workflows/scan.yml` directly against
-Neon — no `CRON_SECRET` is needed.)
+`DATABASE_URL`, `SCAN_SECRET`, `AGENT_API_KEY` (only for `/api/agent`;
+otherwise it 503s). **Never commit `.env`** and **never define
+`VITE_AGENT_API_KEY`** — any `VITE_*` var is baked into the browser bundle.
 
 ---
 
-## � Agent API
+## 🤖 Agent API v2
 
-A secure, machine-to-machine surface at `/api/agent` for an external
-job-application workflow. **Authenticated, read-mostly, and intentionally does
-not submit applications.**
-
-### Setup
-
-```bash
-# Single command to create the schema + agent-readable job columns:
-npm run db:push
-
-# Add a server-only secret to .env (and to Vercel project env for prod):
-AGENT_API_KEY=node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
-```
-
-> ⚠️ **Never** expose the agent secret as `VITE_AGENT_API_KEY` — Vite inlines
-> `VITE_*` vars into the browser bundle. `AGENT_API_KEY` is **server-only**.
+Key-gated surface at `/api/agent` for the external verification workflow:
+the agent pulls candidates here, verifies each posting against its live
+employer page, and keeps its own verified records. **This tank is a
+candidate pool, not a source of truth — no write-backs except the ack stamp.**
 
 ### Authentication
 
-Every `/api/agent/*` route requires `AGENT_API_KEY`. Send it via either header:
-
 ```
-Authorization: Bearer $AGENT_API_KEY
-X-Agent-Key: $AGENT_API_KEY
+Authorization: Bearer $AGENT_API_KEY     # or X-Agent-Key: $AGENT_API_KEY
 ```
 
-Missing or wrong → `401`. Not configured on the server → `503` (fail-closed).
+Missing/wrong → `401`; not configured → `503` (fail-closed).
 
 ### Routes
 
-| Method | Path                          | Purpose                                                         |
-| ------ | ----------------------------- | --------------------------------------------------------------- |
-| `GET`  | `/api/agent`                  | Capability summary                                              |
-| `GET`  | `/api/agent/openapi.json`     | OpenAPI 3.0 document (also checked in at `openapi/agent.yaml`)  |
-| `GET`  | `/api/agent/jobs`             | Cursor-paginated search; remember `nextCursor`                  |
-| `GET`  | `/api/agent/jobs/:id`         | Full record incl. `descriptionText`, `descriptionHtml`, tracker |
-| `POST` | `/api/agent/jobs/:id/tracker` | Update application tracker; returns the updated record          |
+| Method | Path                        | Purpose                                                          |
+| ------ | --------------------------- | ---------------------------------------------------------------- |
+| `GET`  | `/api/agent`                | Capability summary                                               |
+| `GET`  | `/api/agent/openapi.json`   | OpenAPI 3.0 document (generated copy at `openapi/agent.json`)    |
+| `GET`  | `/api/agent/jobs`           | Cursor-paginated search; remember `nextCursor`                   |
+| `GET`  | `/api/agent/jobs/:id`       | Full record incl. `descriptionText`                              |
+| `POST` | `/api/agent/jobs/:id/ack`   | Stamp `acknowledgedAt` = "reviewed by agent" (the only write)    |
 
-### Filter the worklist
-
-To retrieve every job currently marked `to_apply` (including ones the dashboard
-hasn't touched yet):
+### Typical pulls
 
 ```bash
+# Fresh in-target entry-level leads since the last pull:
 curl -H "Authorization: Bearer $AGENT_API_KEY" \
-  "https://YOUR_DOMAIN/api/agent/jobs?statuses=to_apply&limit=50&includeDescription=true"
-```
+  "$BASE/api/agent/jobs?eligible=true&seniorities=entry,intern&newSince=2026-11-27T00:00:00Z&includeDescription=true"
 
-### Fetch one job
-
-```bash
+# Postings closest to expiration (honest: only rows with a published close date sort as "closing"):
 curl -H "Authorization: Bearer $AGENT_API_KEY" \
-  "https://YOUR_DOMAIN/api/agent/jobs/JOB_ID"
+  "$BASE/api/agent/jobs?sort=closing_soon&limit=25"
+
+# Mark a batch reviewed so the next newSince pull is clean:
+curl -X POST -H "Authorization: Bearer $AGENT_API_KEY" "$BASE/api/agent/jobs/JOB_ID/ack"
 ```
 
-### Update application status
+### Contract (do not violate)
 
-```bash
-curl -X POST \
-  -H "Authorization: Bearer $AGENT_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"status":"applied","appliedAt":"2026-08-06T20:00:00Z","notes":"Submitted manually"}' \
-  "https://YOUR_DOMAIN/api/agent/jobs/JOB_ID/tracker"
-```
+- Aggregator rows are LEADS only — verify against the employer/ATS page.
+- No application submission, no application statuses, ever.
+- No resume/profile/personal data in this repo, the DB, or API responses
+  (the repo and its Vercel app are PUBLIC; fit scoring uses harvest
+  criteria only).
 
-### Example response payload
+### MCP adapter
 
-```json
-{
-  "jobs": [
-    {
-      "id": "1ef3...",
-      "externalId": "gh-42",
-      "source": "greenhouse",
-      "company": "Stripe",
-      "companySlug": "stripe",
-      "title": "Senior Software Engineer",
-      "url": "https://boards.greenhouse.io/stripe/jobs/42",
-      "applyUrl": null,
-      "companyDomain": "stripe.com",
-      "location": "Seattle, WA",
-      "workMode": "remote",
-      "salaryMin": 180000,
-      "salaryMax": 240000,
-      "salaryCurrency": "USD",
-      "salaryPeriod": "year",
-      "postedAt": "2026-08-01T00:00:00.000Z",
-      "firstSeenAt": "2026-08-02T00:00:00.000Z",
-      "lastSeenAt": "2026-08-05T00:00:00.000Z",
-      "active": true,
-      "tags": ["Engineering"],
-      "isTargetCompany": true,
-      "descriptionText": "We're hiring senior engineers to build…",
-      "descriptionHtml": "<p>We're hiring senior engineers…</p>",
-      "tracker": {
-        "status": "to_apply",
-        "appliedAt": null,
-        "notes": null,
-        "updatedAt": "2026-08-05T00:00:00.000Z"
-      }
-    }
-  ],
-  "total": 1,
-  "nextCursor": "eyJ0IjoiMjAyNi0"
-}
-```
-
-### Description sources & gaps
-
-`descriptionText` / `descriptionHtml` are populated where the upstream source
-exposes them; **never fabricated**. Current coverage:
-
-| Source              | descriptionText                          | descriptionHtml           |
-| ------------------- | ---------------------------------------- | ------------------------- |
-| Greenhouse          | ✅ cleaned from `content`                | ✅ original HTML          |
-| Adzuna              | ✅ `description` (text)                  | — (text-only source)      |
-| Active Jobs DB      | ✅ API-delivered `description_text` (plain text) | —                         |
-| Lever               | ✅ `descriptionPlain` (or stripped HTML) | ✅ original `description` |
-| Ashby               | ✅ `descriptionPlain`                    | —                         |
-| Remotive            | ❌ (API provides no description field)   | ❌                        |
-| Workday             | ❌ (list endpoint returns no body)       | ❌                        |
-| Playwright adapters | ❌ (not extracted)                       | ❌                        |
-
-### Optional MCP adapter
-
-A Model Context Protocol server is included for local agent hosts (e.g. Claude
-Desktop). It exposes three tools — `search_jobs`, `get_job`,
-`update_application_status` — that call the **same internal query layer** as the
-REST routes (no duplicated DB logic).
-
-```bash
-# From dev:
-npm run mcp            # runs server/src/agent/mcp-server.ts via tsx
-# After a production build:
-npm run build -w server && npm run start:mcp
-```
-
-The MCP server is a **stdio process**, not mounted on Express — it doesn't fit
-Vercel's request/response model. Remote agents must use the REST API above; the
-MCP adapter is for trusted local hosts.
-
-### ⚠️ Application submission
-
-**Application submission must remain human-approved.** This surface lets an
-agent search, read, rank, and update tracker status — never submit. The actual
-"apply" action is always a click on `url` / `applyUrl` by a real person.
+`npm run mcp -w server` exposes `search_jobs`, `get_job`, and `ack_job` over
+stdio (trusted local hosts only; remote agents use the REST API).
 
 ---
 
-## �🧩 Notes & design decisions
+## 🧩 Notes & design decisions
 
-- **No LinkedIn/Indeed direct scraping** — those violate ToS and get
-  IP-blocked fast. Active Jobs DB (Fantastic.Jobs via RapidAPI) is a
-  sanctioned aggregator that indexes LinkedIn-sourced roles hourly.
+- **No LinkedIn/Indeed direct scraping** — ToS violations. Active Jobs DB
+  (Fantastic.Jobs via RapidAPI) is the sanctioned index for ATS-hosted roles.
+- **`closesAt` honesty** — most ATS sources never publish a closing date;
+  USAJOBS (`ApplicationCloseDate`) and Workday JSON-LD (`validThrough`) do.
+  The "closing soon" panel only ever calls a row closing when `closesAt` is
+  real; otherwise it says "longest posted".
 - **Salary honesty** — only what's posted is shown; never fabricated.
 - **Single-user** — no auth; a shared `SCAN_SECRET` protects write paths.
-- **Drizzle migrations** — `npm run db:generate` to generate, then commit
-  `db/migrations/` (never hand-edit, per the convention in `agents.md`).
+- **60-day auto-deactivation** — `runScan()` flips `active=false` on rows
+  whose `postedAt` exceeds 60 days (reversible, not a delete).
+- **Per-source fault isolation** — one malformed source payload reports an
+  error for that source instead of killing the scan (the 2026-10/11
+  numeric-`requisitionId` crash class).
 
-For build-of-record gotchas, verified ATS slugs, and trap-doors, see the
-repo memory at `/memories/repo/jobhunt-dashboard.md`.
+For the full history of the original SWE build (2026-08), see the git log
+and `HANDOFF.md`.

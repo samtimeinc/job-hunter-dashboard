@@ -49,7 +49,13 @@ jobs:
         run: |
           case "${{ inputs.task }}" in
             db-push)
-              npm run db:push
+              # --force: drizzle-kit push otherwise shows interactive
+              # create-vs-rename / data-loss prompts on the runner, gets no
+              # stdin, silently applies nothing, and exits 0 (verified
+              # 2026-11-28 — the scan then failed on missing closes_at).
+              # Single-user tank with disposable in-flight rows; humans keep
+              # the interactive `npm run db:push` locally.
+              cd server && npx drizzle-kit push --force
               ;;
             reset-targeting)
               npx tsx server/scripts/reset-targeting.ts
