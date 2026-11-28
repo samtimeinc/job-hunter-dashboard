@@ -49,13 +49,17 @@ jobs:
         run: |
           case "${{ inputs.task }}" in
             db-push)
-              # --force: drizzle-kit push otherwise shows interactive
-              # create-vs-rename / data-loss prompts on the runner, gets no
-              # stdin, silently applies nothing, and exits 0 (verified
-              # 2026-11-28 — the scan then failed on missing closes_at).
+              # drizzle-kit 0.23 quirks on a non-interactive runner:
+              #   • --force only auto-approves DATA-LOSS statements — the
+              #     add-vs-rename question ("Is X created or renamed from
+              #     another column?") still goes interactive, gets no input,
+              #     applies nothing, and exits 0 (verified 2026-11-28 twice).
+              #   • Piping a newline accepts the highlighted default
+              #     ("create column"), which is always what we want here —
+              #     renames would silently repurpose the dropped column.
               # Single-user tank with disposable in-flight rows; humans keep
               # the interactive `npm run db:push` locally.
-              cd server && npx drizzle-kit push --force
+              cd server && printf '\n' | npx drizzle-kit push --force --verbose
               ;;
             reset-targeting)
               npx tsx server/scripts/reset-targeting.ts
