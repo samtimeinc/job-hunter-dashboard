@@ -3,14 +3,14 @@ import express from 'express';
 import request from 'supertest';
 
 /**
- * Mock the agent query + tracker layers so we can exercise the route handlers
+ * Mock the agent query + ack layers so we can exercise the route handlers
  * (auth, 404, request/response shaping) without a live database. The mocks
  * are configured per-test via the helpers exported below.
  */
 
 const listAgentJobsMock = vi.fn();
 const getAgentJobMock = vi.fn();
-const upsertTrackerMock = vi.fn();
+const acknowledgeJobMock = vi.fn();
 
 vi.mock('../../db/queries/agent.js', () => ({
   listAgentJobs: (...args: unknown[]) => listAgentJobsMock(...args),
@@ -18,8 +18,8 @@ vi.mock('../../db/queries/agent.js', () => ({
   parseAgentFilters: (q: Record<string, unknown>) => q,
 }));
 
-vi.mock('../../db/queries/trackers.js', () => ({
-  upsertTracker: (...args: unknown[]) => upsertTrackerMock(...args),
+vi.mock('../../db/queries/jobs.js', () => ({
+  acknowledgeJob: (...args: unknown[]) => acknowledgeJobMock(...args),
 }));
 
 // The OpenAPI import is harmless — let it load normally.
@@ -47,36 +47,35 @@ function buildApp() {
 
 const SAMPLE_JOB = {
   id: 'job-1',
-  externalId: 'gh-42',
-  source: 'greenhouse',
-  company: 'Stripe',
-  title: 'Senior Engineer',
+  externalId: 'usajobs-42',
+  source: 'usajobs',
+  company: 'Social Security Administration',
+  title: 'IT Support Specialist',
   url: 'https://example.com/jobs/42',
   location: 'Seattle, WA',
-  workMode: 'remote',
-  salaryMin: 180000,
-  salaryMax: 240000,
+  workMode: 'onsite',
+  salaryMin: 52000,
+  salaryMax: 74000,
   salaryCurrency: 'USD',
   salaryPeriod: 'year',
-  postedAt: '2026-08-01T00:00:00.000Z',
-  firstSeenAt: '2026-08-02T00:00:00.000Z',
-  lastSeenAt: '2026-08-05T00:00:00.000Z',
+  postedAt: '2026-11-20T00:00:00.000Z',
+  closesAt: '2026-12-15T00:00:00.000Z',
+  firstSeenAt: '2026-11-21T00:00:00.000Z',
+  lastSeenAt: '2026-11-27T00:00:00.000Z',
   active: true,
-  tags: ['Engineering'],
-  isTargetCompany: true,
+  tags: ['Information Technology'],
+  isTargetCompany: false,
   acknowledgedAt: null,
   hiddenAt: null,
   descriptionText: 'We are hiring…',
-  descriptionHtml: '<p>We are hiring…</p>',
   applyUrl: null,
-  companyDomain: 'stripe.com',
-  tracker: null,
+  companyDomain: null,
 };
 
 beforeEach(() => {
   listAgentJobsMock.mockReset();
   getAgentJobMock.mockReset();
-  upsertTrackerMock.mockReset();
+  acknowledgeJobMock.mockReset();
 });
 
 afterEach(() => {
@@ -100,7 +99,7 @@ describe('GET /api/agent/jobs (route-level)', () => {
       nextCursor: 'cursor-abc',
     });
     const res = await request(buildApp())
-      .get('/api/agent/jobs?statuses=to_apply&limit=50')
+      .get('/api/agent/jobs?eligible=true&seniorities=entry&limit=50')
       .set('Authorization', `Bearer ${KEY}`);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -142,51 +141,37 @@ describe('GET /api/agent/jobs/:id (route-level)', () => {
   });
 });
 
-describe('POST /api/agent/jobs/:id/tracker (route-level)', () => {
-  it('returns 400 for an invalid status', async () => {
-    const res = await request(buildApp())
-      .post('/api/agent/jobs/job-1/tracker')
-      .set('Authorization', `Bearer ${KEY}`)
-      .send({ status: 'hired' });
-    expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({ status: 400 });
-  });
-
+describe('POST /api/agent/jobs/:id/ack (route-level)', () => {
   it('returns 404 when the underlying job does not exist', async () => {
     getAgentJobMock.mockResolvedValue(null);
     const res = await request(buildApp())
+      .post('/api/agent/jobs/does-not-exist/ack')
+      .set('Authorization', `Bearer ${KEY}`);
+    expect(res.status).toBe(404);
+    expect(acknowledgeJobMock).not.toHaveBeenCalled();
+  });
+
+  it('stamps acknowledgedAt and returns the ack payload', async () => {
+    const nowIso = '2026-11-28T02:00:00.000Z';
+    getAgentJobMock.mockResolvedValue(SAMPLE_JOB);
+    acknowledgeJobMock.mockResolvedValue({ acknowledgedAt: nowIso });
+    const res = await request(buildApp())
+      .post('/api/agent/jobs/job-1/ack')
+      .set('Authorization', `Bearer ${KEY}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ acknowledgedAt: nowIso });
+    expect(acknowledgeJobMock).toHaveBeenCalledWith('job-1');
+  });
+
+  it('never exposes an application-status endpoint (the tank records no statuses)', async () => {
+    const app = buildApp();
+    const res = await request(app)
       .post('/api/agent/jobs/job-1/tracker')
       .set('Authorization', `Bearer ${KEY}`)
       .send({ status: 'applied' });
+    // The tracker route was removed — Express answers 404/408-style via the
+    // finalhandler, not our error shape.
     expect(res.status).toBe(404);
-  });
-
-  it('updates the tracker and returns the updated record', async () => {
-    const nowIso = '2026-08-06T20:00:00.000Z';
-    getAgentJobMock.mockResolvedValue(SAMPLE_JOB);
-    upsertTrackerMock.mockResolvedValue({
-      id: 'tracker-1',
-      jobId: 'job-1',
-      status: 'applied',
-      appliedAt: nowIso,
-      notes: 'Submitted manually',
-      updatedAt: nowIso,
-    });
-    const res = await request(buildApp())
-      .post('/api/agent/jobs/job-1/tracker')
-      .set('Authorization', `Bearer ${KEY}`)
-      .send({ status: 'applied', appliedAt: nowIso, notes: 'Submitted manually' });
-    expect(res.status).toBe(200);
-    expect(res.body.tracker).toMatchObject({
-      status: 'applied',
-      appliedAt: nowIso,
-      notes: 'Submitted manually',
-    });
-    expect(upsertTrackerMock).toHaveBeenCalledWith('job-1', {
-      status: 'applied',
-      appliedAt: nowIso,
-      notes: 'Submitted manually',
-    });
   });
 });
 

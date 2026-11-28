@@ -2,14 +2,18 @@
  * Optional Model Context Protocol adapter for the job-hunt dashboard.
  *
  * Exposes three tools that map 1:1 onto the REST surface:
- *   • search_jobs         → listAgentJobs()
- *   • get_job             → getAgentJob()
- *   • update_application_status → upsertTracker()
+ *   • search_jobs → listAgentJobs()
+ *   • get_job     → getAgentJob()
+ *   • ack_job     → acknowledgeJob() — the "reviewed by agent" stamp
  *
  * The adapter reuses the SAME internal query/service layer as the REST routes
  * — there is no duplicated database logic, no parallel ORM access. That keeps
  * behaviour, filtering semantics, and serialisation identical between an HTTP
  * agent and an MCP-driven agent.
+ *
+ * This tank is a CANDIDATE POOL: it never submits applications and never
+ * records application statuses. The only write is the ack stamp that makes
+ * "new since my last pull" meaningful.
  *
  * Runtime model:
  *   - Runs as a standalone stdio process: `node server/dist/agent/mcp-server.js`
@@ -30,54 +34,64 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { config } from '../config.js';
 import { getAgentJob, listAgentJobs } from '../db/queries/agent.js';
-import { upsertTracker } from '../db/queries/trackers.js';
+import { acknowledgeJob } from '../db/queries/jobs.js';
 
-const STATUS_ENUM = z.enum(['to_apply', 'applied', 'interviewing']);
-const SOURCE_ENUM = z.enum([
-  'remotive',
-  'adzuna',
-  'active-jobs-db',
-  'greenhouse',
-  'lever',
-  'ashby',
-  'playwright',
-  'workday',
-]);
-const WORK_MODE_ENUM = z.enum(['remote', 'hybrid', 'onsite', 'unknown']);
-
-/** Build the MCP server with the three tools registered. Exported so tests
+/** Build the MCP server with the tools registered. Exported so tests
  *  can spin up an instrumented instance. */
 export function buildMcpServer(): McpServer {
   const server = new McpServer(
-    { name: 'jobhunt-agent', version: '1.0.0' },
+    { name: 'jobhunt-agent', version: '2.0.0' },
     { capabilities: { tools: {} } },
   );
 
-  // search_jobs — the headline tool. Lets the agent pull the full to_apply
-  // queue (default) or any filtered slice. Mirrors GET /api/agent/jobs.
+  // search_jobs — the headline tool: cheap, pre-filtered candidate pulls.
+  // Mirrors GET /api/agent/jobs.
   server.registerTool(
     'search_jobs',
     {
       title: 'Search jobs',
       description:
-        'Search the job dashboard. Defaults to the worklist (status=to_apply, including untouched jobs). Use statuses/companies to narrow. Pass includeDescription=true to receive description bodies. Returns { jobs, total, nextCursor }.',
+        'Search the harvested candidate pool (early-career IT roles in Washington State). ' +
+        'Default: active rows, newest-seen first. Use eligible=true for location-in-target ' +
+        'rows only, seniorities=entry,intern for the career stage, newSince=<ISO ts> for ' +
+        'incremental syncs, sort=closing_soon for postings closest to expiration. ' +
+        'Returns { jobs, total, nextCursor }. These are LEADS — verify each posting against ' +
+        'its live employer page before acting.',
       inputSchema: {
         search: z
           .string()
           .optional()
           .describe('Substring on title + company (+ descriptionText when includeDescription).'),
-        statuses: z
-          .string()
-          .optional()
-          .describe(
-            "Comma-separated: to_apply,applied,interviewing. 'to_apply' also picks up jobs with no tracker yet.",
-          ),
         sources: z
           .string()
           .optional()
-          .describe('Comma-separated source slugs (greenhouse, lever, ashby, …).'),
+          .describe('Comma-separated source slugs (usajobs, greenhouse, lever, ashby, workday, …).'),
         workModes: z.string().optional().describe('Comma-separated: remote,hybrid,onsite,unknown.'),
-        companyScope: z.enum(['all', 'target', 'other']).optional(),
+        seniorities: z
+          .string()
+          .optional()
+          .describe('Career stage: comma-separated seniority bands (intern, entry, mid).'),
+        eligible: z
+          .boolean()
+          .optional()
+          .describe(
+            'true = only location-in-target rows (in-radius WA on-site/hybrid or explicit-US remote); false = only ineligible rows.',
+          ),
+        includeUnknownEligibility: z
+          .boolean()
+          .optional()
+          .describe('With eligible=true, also include unknown-eligibility rows for review.'),
+        countries: z.string().optional().describe('Comma-separated ISO-2 codes (e.g. US).'),
+        newSince: z
+          .string()
+          .optional()
+          .describe('ISO 8601 timestamp — only rows first seen at/after it (incremental sync).'),
+        sort: z
+          .enum(['newest_seen', 'closing_soon', 'oldest_posted'])
+          .optional()
+          .describe(
+            'Ordering. closing_soon = soonest closesAt first (nulls last); oldest_posted = longest-posted first.',
+          ),
         visibility: z.enum(['active', 'hidden', 'all']).optional(),
         postedWithinDays: z.number().int().positive().optional(),
         active: z
@@ -91,22 +105,29 @@ export function buildMcpServer(): McpServer {
           .max(200)
           .optional()
           .describe('Page size (max 200). Default 50.'),
-        cursor: z.string().optional().describe('Opaque cursor from a previous nextCursor.'),
+        page: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe('1-based page — used by the closing_soon/oldest_posted sorts.'),
+        cursor: z
+          .string()
+          .optional()
+          .describe('Opaque cursor from a previous nextCursor (newest_seen sort).'),
         includeDescription: z
           .boolean()
           .optional()
-          .describe('Default false. Set true to receive descriptionText/descriptionHtml.'),
+          .describe('Default false. Set true to receive descriptionText bodies.'),
+        collapseDuplicates: z
+          .boolean()
+          .optional()
+          .describe('Fold sibling rows sharing a duplicate-group key to one representative.'),
       },
     },
     async (args) => {
       const filters = {
         search: args.search,
-        statuses: args.statuses
-          ? (args.statuses
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean) as never)
-          : undefined,
         sources: args.sources
           ? (args.sources
               .split(',')
@@ -119,13 +140,31 @@ export function buildMcpServer(): McpServer {
               .map((s) => s.trim())
               .filter(Boolean) as never)
           : undefined,
-        companyScope: args.companyScope,
+        seniorities: args.seniorities
+          ? (args.seniorities
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean) as never)
+          : undefined,
+        countries: args.countries
+          ? (args.countries
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean) as never)
+          : undefined,
+        eligible: args.eligible,
+        includeUnknownEligibility: args.includeUnknownEligibility,
+        newSince: args.newSince,
+        sort: args.sort,
+        companyScope: undefined,
         visibility: args.visibility,
         postedWithinDays: args.postedWithinDays,
         active: args.active,
         limit: args.limit,
+        page: args.page,
         cursor: args.cursor,
         includeDescription: args.includeDescription ?? false,
+        collapseDuplicates: args.collapseDuplicates,
       };
       const result = await listAgentJobs(filters);
       return {
@@ -139,13 +178,14 @@ export function buildMcpServer(): McpServer {
     },
   );
 
-  // get_job — full record including description + tracker. Mirrors GET /api/agent/jobs/:id.
+  // get_job — full record including description. Mirrors GET /api/agent/jobs/:id.
   server.registerTool(
     'get_job',
     {
       title: 'Get job',
       description:
-        'Fetch one complete job record by id, including descriptionText, descriptionHtml, and tracker. Returns 404-shaped "error" field when unknown.',
+        'Fetch one complete job record by id, including descriptionText, apply URL, closing ' +
+        'date, and the location-eligibility bucket. Returns 404-shaped "error" field when unknown.',
       inputSchema: {
         id: z.string().min(1).describe('Internal job id returned by search_jobs.'),
       },
@@ -166,24 +206,17 @@ export function buildMcpServer(): McpServer {
     },
   );
 
-  // update_application_status — the only mutating tool. Mirrors POST /api/agent/jobs/:id/tracker.
+  // ack_job — the only mutating tool. Mirrors POST /api/agent/jobs/:id/ack.
   server.registerTool(
-    'update_application_status',
+    'ack_job',
     {
-      title: 'Update application status',
+      title: 'Mark job reviewed',
       description:
-        'Set the tracker status for a job (to_apply | applied | interviewing). Does NOT submit any application externally — submission is always human-approved. Returns the updated tracker record.',
+        'Stamp a job as reviewed by the agent (acknowledgedAt). This is the ONLY write this ' +
+        'tank accepts: it makes "new since last pull" meaningful for incremental syncs. This ' +
+        'app never applies to jobs and never records application statuses.',
       inputSchema: {
         jobId: z.string().min(1),
-        status: STATUS_ENUM,
-        appliedAt: z
-          .string()
-          .datetime()
-          .optional()
-          .describe(
-            'ISO 8601 timestamp. Ignored when status=to_apply; defaults to now() otherwise.',
-          ),
-        notes: z.string().nullable().optional(),
       },
     },
     async (args) => {
@@ -195,23 +228,14 @@ export function buildMcpServer(): McpServer {
           structuredContent: { error: 'not_found', id: args.jobId },
         };
       }
-      const tracker = await upsertTracker(args.jobId, {
-        status: args.status,
-        appliedAt: args.appliedAt ?? null,
-        notes: args.notes ?? null,
-      });
+      const result = await acknowledgeJob(args.jobId);
       return {
-        content: [{ type: 'text', text: JSON.stringify(tracker) }],
-        structuredContent: tracker as unknown as Record<string, unknown>,
+        content: [{ type: 'text', text: JSON.stringify(result) }],
+        structuredContent: result as unknown as Record<string, unknown>,
       };
     },
   );
 
-  // Touch the imported enums so the linter doesn't flag them as unused —
-  // they're available for future tools that want stricter per-array-element
-  // validation rather than the comma-separated string input used above.
-  void SOURCE_ENUM;
-  void WORK_MODE_ENUM;
   void config;
 
   return server;

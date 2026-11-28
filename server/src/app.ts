@@ -3,6 +3,7 @@ import express from 'express';
 import type { ErrorRequestHandler } from 'express';
 import { config } from './config.js';
 import { jobsRouter } from './api/jobs.js';
+import { panelsRouter } from './api/panels.js';
 import { scanRouter } from './api/scan.js';
 import { settingsRouter } from './api/settings.js';
 import { agentRouter } from './api/agent.js';
@@ -17,6 +18,7 @@ export function createApp(): express.Express {
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
   app.use('/api/jobs', jobsRouter);
+  app.use('/api/panels', panelsRouter);
   app.use('/api/settings', settingsRouter);
   app.use('/api/scan', scanRouter);
   // Agent surface — every route under here requires AGENT_API_KEY.

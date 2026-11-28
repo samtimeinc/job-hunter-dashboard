@@ -47,7 +47,7 @@ describe('parseWorkdayDetailHtml', () => {
     expect(parsed.locality).toBeNull();
     expect(parsed.requisitionId).toBeNull();
     // The contract is "no fabrication" — every field genuinely null.
-    expect(parsed.descriptionHtml).toBeNull();
+    expect(parsed.closesAt).toBeNull();
   });
 
   it('treats a malformed JSON-LD block as if it were missing (never throws)', () => {
@@ -77,16 +77,16 @@ describe('parseWorkdayDetailHtml', () => {
     expect(parsed.datePosted).toBe('2026-07-01');
   });
 
-  it('returns descriptionHtml only when the body carries actual HTML markup', () => {
-    // Plain text-only body — no block tags — should NOT set descriptionHtml.
+  it('parses validThrough as closesAt only when present', () => {
+    // No validThrough — null (the common case; most tenants don't publish one).
     const plainLd = { description: 'Just plain text. No tags here.' };
-    expect(parseWorkdayDetailHtml(workdayHtml(plainLd)).descriptionHtml).toBeNull();
+    expect(parseWorkdayDetailHtml(workdayHtml(plainLd)).closesAt).toBeNull();
 
-    // HTML body — `<p>` + `<ul>` markers — should expose descriptionHtml.
-    const htmlLd = { description: '<p>We are hiring.</p><ul><li>Remote OK</li></ul>' };
-    const parsed = parseWorkdayDetailHtml(workdayHtml(htmlLd));
-    expect(parsed.descriptionHtml).toContain('<p>We are hiring.</p>');
-    expect(parsed.description).toBe('We are hiring. Remote OK');
+    // With validThrough — a real closing date for the "closing soon" panel.
+    const datedLd = { description: 'We are hiring.', validThrough: '2026-12-31T00:00:00Z' };
+    const parsed = parseWorkdayDetailHtml(workdayHtml(datedLd));
+    expect(parsed.closesAt).toBe('2026-12-31T00:00:00Z');
+    expect(parsed.description).toBe('We are hiring.');
   });
 
   it('never fabricates datePosted when absent — preserves the null contract', () => {

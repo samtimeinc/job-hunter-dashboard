@@ -1,10 +1,9 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, not, or, sql, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, or, sql, lt } from 'drizzle-orm';
 import type {
   AgentJob,
   AgentJobDataQuality,
   AgentJobFilters,
   AgentJobListResponse,
-  ApplicationStatus,
   CompanyScope,
   JobSource,
   Seniority,
@@ -12,37 +11,33 @@ import type {
   WorkMode,
 } from '@jobhunt/shared';
 import { db, schema } from '../client.js';
-import {
-  ELIGIBLE_COUNTRIES,
-  computeLocationEligibility,
-} from '../../scrapers/eligibility.js';
+import { computeLocationEligibility } from '../../scrapers/eligibility.js';
 import { computeDuplicateGroupKey } from './dedupe.js';
 
 const DEFAULT_LIMIT = 50;
 /** Hard cap per request — agents can ask for up to 200, no more. */
 const MAX_LIMIT = 200;
 
+type AgentSort = NonNullable<AgentJobFilters['sort']>;
+
 /**
- * Agent-facing job search.
+ * Agent-facing job search — the candidate-pull surface for the external
+ * verification workflow (the agent pulls from here and verifies each
+ * posting against its live employer page; the tank is a candidate pool,
+ * not a source of truth).
  *
- * Mirrors the dashboard `listJobs()` filter set (minus the new-since-visit
- * badge, which is UI-only) and adds:
- *   • cursor-based pagination (preferred over page/pageSize for stable
- *     iteration across inserts)
- *   • an `includeDescription` flag so callers can keep payloads small until
- *     they actually need the description body
- *   • an `active` flag (default true) so callers can include stale rows
- *
- * Auth is enforced at the route layer (`requireAgentApiKey`), so this function
- * assumes the caller is trusted.
+ * Keyset (cursor) pagination applies to the default 'newest_seen' sort.
+ * 'closing_soon' and 'oldest_posted' use LIMIT/OFFSET pages (page param)
+ * and return nextCursor=null — those result sets are small and daily-sync
+ * drift within a pull session is negligible.
  */
 export async function listAgentJobs(filters: AgentJobFilters = {}): Promise<AgentJobListResponse> {
+  const sort: AgentSort = filters.sort ?? 'newest_seen';
+
   // Conditions that apply BOTH to the page query and the total count.
-  // Kept separate from the cursor predicate, which only narrows the page.
   const conditions = [];
 
-  // active filter — default true (still seen in the latest scan). Pass
-  // `active=false` to include closed/stale rows; no value = active only.
+  // active filter — default true (still seen in the latest scan).
   const includeActive = filters.active ?? true;
   if (includeActive === true) {
     conditions.push(eq(schema.jobs.active, true));
@@ -51,14 +46,13 @@ export async function listAgentJobs(filters: AgentJobFilters = {}): Promise<Agen
   }
 
   // visibility — 'active' (default) excludes hidden; 'hidden' shows only
-  // hidden rows; 'all' returns everything the agent can see.
+  // hidden rows; 'all' returns everything.
   const visibility = filters.visibility ?? 'active';
   if (visibility === 'hidden') {
     conditions.push(sql`${schema.jobs.hiddenAt} IS NOT NULL`);
   } else if (visibility === 'active') {
     conditions.push(sql`${schema.jobs.hiddenAt} IS NULL`);
   }
-  // 'all' → no hidden filter.
 
   if (filters.search) {
     const like = `%${filters.search}%`;
@@ -88,9 +82,12 @@ export async function listAgentJobs(filters: AgentJobFilters = {}): Promise<Agen
     cutoff.setDate(cutoff.getDate() - filters.postedWithinDays);
     conditions.push(or(isNull(schema.jobs.postedAt), gte(schema.jobs.postedAt, cutoff))!);
   }
-  if (filters.statuses?.length) {
-    // Same semantics as the dashboard: 'to_apply' includes untouched jobs.
-    conditions.push(buildStatusCondition(filters.statuses));
+  if (filters.newSince) {
+    const since = new Date(filters.newSince);
+    if (!Number.isNaN(since.getTime())) {
+      conditions.push(gte(schema.jobs.firstSeenAt, since));
+    }
+    // Unparseable newSince → ignore the filter (fail-open) rather than 500.
   }
   if (filters.seniorities?.length) {
     conditions.push(inArray(schema.jobs.seniority, filters.seniorities as Seniority[]));
@@ -98,91 +95,90 @@ export async function listAgentJobs(filters: AgentJobFilters = {}): Promise<Agen
   if (filters.countries?.length) {
     conditions.push(inArray(schema.jobs.country, filters.countries));
   }
-  // Eligibility — derived from the `country` column.
-  //   • eligible=true                       ⇒ countries in ELIGIBLE_COUNTRIES only
-  //   • eligible=true + includeUnknownEligibility=true
-  //                                         ⇒ eligible OR country IS NULL
-  //   • eligible=false (rare)               ⇒ jobs whose country is NOT eligible
-  // The default (eligible undefined) leaves the filter off so existing callers
-  // see every row — agent contract is additive.
+  // Eligibility — the STORED bucket (computed at insert). Exact and cheap.
+  //   • eligible=true ⇒ 'eligible' rows only (+ 'unknown' with includeUnknownEligibility)
+  //   • eligible=false ⇒ 'ineligible' rows only
   if (filters.eligible === true) {
-    const eligibleCodes = Array.from(ELIGIBLE_COUNTRIES);
-    if (filters.includeUnknownEligibility) {
-      conditions.push(
-        or(inArray(schema.jobs.country, eligibleCodes), isNull(schema.jobs.country))!,
-      );
-    } else {
-      conditions.push(inArray(schema.jobs.country, eligibleCodes));
-    }
-  } else if (filters.eligible === false) {
-    // Anything NOT in the eligible set, excluding nulls so we don't surface
-    // every unknown-eligibility row.
-    const usableCodes = Array.from(ELIGIBLE_COUNTRIES);
     conditions.push(
-      and(
-        isNotNull(schema.jobs.country),
-        not(inArray(schema.jobs.country, usableCodes)),
-      ),
+      filters.includeUnknownEligibility
+        ? inArray(schema.jobs.locationEligibility, ['eligible', 'unknown'])
+        : eq(schema.jobs.locationEligibility, 'eligible'),
     );
+  } else if (filters.eligible === false) {
+    conditions.push(eq(schema.jobs.locationEligibility, 'ineligible'));
   }
 
   const where = and(...conditions);
-  const hasTrackerJoin = Boolean(filters.statuses?.length);
 
-  // --- page query (with cursor predicate) ---
-  // Order deterministically by firstSeenAt DESC, id DESC so inserts during a
-  // paginated walk don't shift rows. The cursor simply continues after the
-  // last row of the previous page.
-  let cursorCondition: ReturnType<typeof or> | undefined;
-  if (filters.cursor) {
-    const cursorTuple = decodeCursor(filters.cursor);
-    if (cursorTuple) {
-      cursorCondition = or(
-        lt(schema.jobs.firstSeenAt, cursorTuple.firstSeenAt),
-        and(
-          eq(schema.jobs.firstSeenAt, cursorTuple.firstSeenAt),
-          lt(schema.jobs.id, cursorTuple.id),
-        ),
-      )!;
-    }
-    // Malformed cursor → ignore it (caller restarts from page 1).
-  }
-
-  const pageWhere = cursorCondition ? and(where, cursorCondition) : where;
-
-  // Request one extra row so we can tell whether another page exists.
   const requestedLimit = clamp(filters.limit ?? filters.pageSize ?? DEFAULT_LIMIT, 1, MAX_LIMIT);
-  const fetchLimit = requestedLimit + 1;
 
-  // Build the page + count queries together — share the join, differ on the
-  // where clause (count omits the cursor predicate so total reflects the
-  // full match set across all pages).
-  const pageQuery = db
-    .select({
-      job: schema.jobs,
-      tracker: schema.applicationTrackers,
-    })
-    .from(schema.jobs)
-    .leftJoin(schema.applicationTrackers, eq(schema.applicationTrackers.jobId, schema.jobs.id))
-    .where(pageWhere)
-    .orderBy(desc(schema.jobs.firstSeenAt), desc(schema.jobs.id))
-    .limit(fetchLimit);
+  // --- default sort: keyset cursor over (firstSeenAt DESC, id DESC) ---
+  let pageRows: { job: typeof schema.jobs.$inferSelect }[] = [];
+  let total = 0;
+  let nextCursor: string | null = null;
 
-  const countQuery = hasTrackerJoin
-    ? db
+  if (sort === 'newest_seen') {
+    let cursorCondition: ReturnType<typeof or> | undefined;
+    if (filters.cursor) {
+      const cursorTuple = decodeCursor(filters.cursor);
+      if (cursorTuple) {
+        cursorCondition = or(
+          lt(schema.jobs.firstSeenAt, cursorTuple.firstSeenAt),
+          and(
+            eq(schema.jobs.firstSeenAt, cursorTuple.firstSeenAt),
+            lt(schema.jobs.id, cursorTuple.id),
+          ),
+        )!;
+      }
+      // Malformed cursor → ignore it (caller restarts from page 1).
+    }
+    const pageWhere = cursorCondition ? and(where, cursorCondition) : where;
+    const fetchLimit = requestedLimit + 1;
+
+    const [pageRowsX, [totalRow]] = await Promise.all([
+      db
+        .select()
+        .from(schema.jobs)
+        .where(pageWhere)
+        .orderBy(desc(schema.jobs.firstSeenAt), desc(schema.jobs.id))
+        .limit(fetchLimit),
+      db
         .select({ count: sql<number>`count(*)::int` })
         .from(schema.jobs)
-        .leftJoin(schema.applicationTrackers, eq(schema.applicationTrackers.jobId, schema.jobs.id))
+        .where(where),
+    ]);
+    total = Number(totalRow?.count ?? 0);
+    const hasNextPage = pageRowsX.length > requestedLimit;
+    pageRows = pageRowsX.slice(0, requestedLimit).map((row) => ({ job: row }));
+    if (hasNextPage && pageRows.length > 0) {
+      const last = pageRows[pageRows.length - 1]!.job;
+      nextCursor = encodeCursor(last.firstSeenAt, last.id);
+    }
+  } else {
+    // closing_soon / oldest_posted — LIMIT/OFFSET pages.
+    const page = Math.max(1, filters.page ?? 1);
+    const offset = (page - 1) * requestedLimit;
+    const orderBy =
+      sort === 'closing_soon'
+        ? [sql`${schema.jobs.closesAt} asc nulls last`, desc(schema.jobs.firstSeenAt)]
+        : [sql`coalesce(${schema.jobs.postedAt}, ${schema.jobs.firstSeenAt}) asc`, asc(schema.jobs.id)];
+
+    const [pageRowsX, [totalRow]] = await Promise.all([
+      db
+        .select()
+        .from(schema.jobs)
         .where(where)
-    : db
+        .orderBy(...orderBy)
+        .limit(requestedLimit)
+        .offset(offset),
+      db
         .select({ count: sql<number>`count(*)::int` })
         .from(schema.jobs)
-        .where(where);
-
-  const [pageRows, [totalRow]] = await Promise.all([pageQuery, countQuery]);
-
-  const hasNextPage = pageRows.length > requestedLimit;
-  const pageRowsSlice = pageRows.slice(0, requestedLimit);
+        .where(where),
+    ]);
+    total = Number(totalRow?.count ?? 0);
+    pageRows = pageRowsX.map((row) => ({ job: row }));
+  }
 
   // Compute the per-row duplicate-group keys for this page (used both to fold
   // siblings when collapseDuplicates=true AND to populate the
@@ -190,14 +186,18 @@ export async function listAgentJobs(filters: AgentJobFilters = {}): Promise<Agen
   // at insert time so this lookup is a single cheap `WHERE IN (...) GROUP BY`
   // instead of an O(N) full-table scan per request.
   const groupKeys = new Map<string, string>(); // jobId → groupKey
-  for (const r of pageRowsSlice) {
-    groupKeys.set(r.job.id, r.job.duplicateGroupKey ?? computeDuplicateGroupKey({
-      company: r.job.company,
-      title: r.job.title,
-      location: r.job.location,
-      country: r.job.country,
-      requisitionId: r.job.requisitionId,
-    }));
+  for (const r of pageRows) {
+    groupKeys.set(
+      r.job.id,
+      r.job.duplicateGroupKey ??
+        computeDuplicateGroupKey({
+          company: r.job.company,
+          title: r.job.title,
+          location: r.job.location,
+          country: r.job.country,
+          requisitionId: r.job.requisitionId,
+        }),
+    );
   }
 
   // One grouped count lookup across the whole jobs table — restricted to the
@@ -218,39 +218,27 @@ export async function listAgentJobs(filters: AgentJobFilters = {}): Promise<Agen
   }
 
   const collapsed =
-    filters.collapseDuplicates && pageRowsSlice.length > 0
-      ? collapseRows(pageRowsSlice, groupKeys)
-      : pageRowsSlice;
+    filters.collapseDuplicates && pageRows.length > 0 ? collapseRows(pageRows, groupKeys) : pageRows;
 
   const jobs = collapsed.map((r) => {
     const groupKey = groupKeys.get(r.job.id) ?? '';
     const possibleDuplicate = (groupOccurrences.get(groupKey) ?? 0) > 1;
-    return serializeAgentJob(r.job, r.tracker ?? null, filters.includeDescription, {
+    return serializeAgentJob(r.job, filters.includeDescription, {
       duplicateGroupKey: groupKey,
       possibleDuplicate,
     });
   });
 
-  let nextCursor: string | null = null;
-  if (hasNextPage && pageRowsSlice.length > 0) {
-    const last = pageRowsSlice[pageRowsSlice.length - 1]!.job;
-    nextCursor = encodeCursor(last.firstSeenAt, last.id);
-  }
-
-  return {
-    jobs,
-    total: Number(totalRow?.count ?? 0),
-    nextCursor,
-  };
+  return { jobs, total, nextCursor };
 }
 
 /** Collapse rows sharing a duplicate-group key to a single representative
  *  (the most recently seen per group). Preserves the row order from the page
  *  query so the existing ordering stays stable in the response. */
 function collapseRows(
-  rows: { job: typeof schema.jobs.$inferSelect; tracker: typeof schema.applicationTrackers.$inferSelect | null }[],
+  rows: { job: typeof schema.jobs.$inferSelect }[],
   groupKeys: Map<string, string>,
-): { job: typeof schema.jobs.$inferSelect; tracker: typeof schema.applicationTrackers.$inferSelect | null }[] {
+): { job: typeof schema.jobs.$inferSelect }[] {
   const seen = new Set<string>();
   const out: typeof rows = [];
   for (const r of rows) {
@@ -260,51 +248,6 @@ function collapseRows(
     out.push(r);
   }
   return out;
-}
-
-/** Build the SQL condition for the `statuses` filter. 'to_apply' is treated as
- *  the implicit default for every job — a job with no tracker row is therefore
- *  included when 'to_apply' is requested. */
-function buildStatusCondition(statuses: ApplicationStatus[]) {
-  const kind = classifyStatusFilter(statuses);
-  switch (kind) {
-    case 'untouched_or_to_apply':
-      return or(
-        isNull(schema.applicationTrackers.jobId),
-        eq(schema.applicationTrackers.status, 'to_apply'),
-      )!;
-    case 'untouched_or_any':
-      return or(
-        isNull(schema.applicationTrackers.jobId),
-        inArray(schema.applicationTrackers.status, statuses),
-      )!;
-    case 'explicit_only':
-      return inArray(
-        schema.applicationTrackers.status,
-        statuses.filter((s) => s !== 'to_apply'),
-      );
-    default: {
-      // Exhaustiveness guard.
-      const _exhaustive: never = kind;
-      return _exhaustive;
-    }
-  }
-}
-
-/** Pure decision function for the status filter — exported so tests can verify
- *  branching without standing up a database. Returns a tag describing which
- *  SQL shape the filter will emit. */
-export type StatusFilterKind = 'untouched_or_to_apply' | 'untouched_or_any' | 'explicit_only';
-export function classifyStatusFilter(statuses: ApplicationStatus[]): StatusFilterKind {
-  const includeUntouched = statuses.includes('to_apply');
-  const explicitStatuses = statuses.filter((s) => s !== 'to_apply');
-  if (includeUntouched && explicitStatuses.length === 0) {
-    return 'untouched_or_to_apply';
-  }
-  if (includeUntouched) {
-    return 'untouched_or_any';
-  }
-  return 'explicit_only';
 }
 
 function clamp(n: number, min: number, max: number): number {
@@ -318,7 +261,7 @@ export function encodeCursor(firstSeenAt: Date, id: string): string {
   const payload = JSON.stringify({
     t: firstSeenAt.toISOString(),
     i: id,
-    v: 1,
+    v: 2,
   });
   return Buffer.from(payload, 'utf8').toString('base64url');
 }
@@ -341,24 +284,20 @@ export function decodeCursor(cursor: string): { firstSeenAt: Date; id: string } 
   }
 }
 
-/** Fetch a single job by id with joined tracker + detail fields. Returns
- *  null when the row doesn't exist (so the route can emit a 404). */
+/** Fetch a single job by id with detail fields. Returns null when the row
+ *  doesn't exist (so the route can emit a 404). */
 export async function getAgentJob(
   jobId: string,
   opts: { includeDescription?: boolean } = {},
 ): Promise<AgentJob | null> {
   const [row] = await db
-    .select({
-      job: schema.jobs,
-      tracker: schema.applicationTrackers,
-    })
+    .select()
     .from(schema.jobs)
-    .leftJoin(schema.applicationTrackers, eq(schema.applicationTrackers.jobId, schema.jobs.id))
     .where(eq(schema.jobs.id, jobId))
     .limit(1);
   if (!row) return null;
-  return serializeAgentJob(row.job, row.tracker ?? null, opts.includeDescription ?? true, {
-    duplicateGroupKey: row.job.duplicateGroupKey ?? '',
+  return serializeAgentJob(row, opts.includeDescription ?? true, {
+    duplicateGroupKey: row.duplicateGroupKey ?? '',
     possibleDuplicate: false, // getAgentJob doesn't run the group-occurrence lookup
   });
 }
@@ -376,18 +315,27 @@ interface AgentJobExtras {
  *  are always included because they're cheap and useful for routing. */
 function serializeAgentJob(
   row: typeof schema.jobs.$inferSelect,
-  tracker: typeof schema.applicationTrackers.$inferSelect | null,
   includeDescription?: boolean,
   extras?: AgentJobExtras,
 ): AgentJob {
   const duplicateGroupKey = extras?.duplicateGroupKey ?? row.duplicateGroupKey ?? '';
   const possibleDuplicate = extras?.possibleDuplicate ?? false;
   const country = row.country ?? null;
+  // Prefer the stored bucket; fall back to computing for any row that
+  // predates the column.
+  const locationEligibility = row.locationEligibility ?? computeLocationEligibility(
+    country,
+    row.location,
+    row.workMode,
+  );
   const dataQuality: AgentJobDataQuality = {
     hasDescription: Boolean(row.descriptionText && row.descriptionText.trim().length > 0),
-    hasApplyUrl: Boolean((row.applyUrl ?? '').trim().length > 0 || (row.url ?? '').trim().length > 0),
+    hasApplyUrl: Boolean(
+      (row.applyUrl ?? '').trim().length > 0 || (row.url ?? '').trim().length > 0,
+    ),
     hasPostedAt: row.postedAt != null,
-    locationEligibility: computeLocationEligibility(country, row.location, row.workMode),
+    hasClosesAt: row.closesAt != null,
+    locationEligibility,
     country,
     possibleDuplicate,
   };
@@ -406,6 +354,7 @@ function serializeAgentJob(
     salaryCurrency: row.salaryCurrency ?? null,
     salaryPeriod: row.salaryPeriod ?? null,
     postedAt: row.postedAt ? row.postedAt.toISOString() : null,
+    closesAt: row.closesAt ? row.closesAt.toISOString() : null,
     firstSeenAt: row.firstSeenAt.toISOString(),
     lastSeenAt: row.lastSeenAt.toISOString(),
     tags: row.tags ?? [],
@@ -415,39 +364,29 @@ function serializeAgentJob(
     active: row.active,
     // Detail fields.
     descriptionText: includeDescription ? (row.descriptionText ?? null) : null,
-    descriptionHtml: includeDescription ? (row.descriptionHtml ?? null) : null,
     applyUrl: row.applyUrl ?? null,
     companyDomain: row.companyDomain ?? null,
     country,
     requisitionId: row.requisitionId ?? null,
     seniority: row.seniority ?? null,
     duplicateGroupKey,
+    locationEligibility,
     dataQuality,
-    tracker: tracker
-      ? {
-          id: tracker.id,
-          jobId: tracker.jobId,
-          status: tracker.status,
-          appliedAt: tracker.appliedAt ? tracker.appliedAt.toISOString() : null,
-          notes: tracker.notes ?? null,
-          updatedAt: tracker.updatedAt.toISOString(),
-        }
-      : null,
   };
 }
 
 /** Helper for route handlers — parse the agent filter query string.
- *  Kept here so it shares the source/workMode/status string set with the
+ *  Kept here so it shares the source/workMode string sets with the
  *  query layer rather than being duplicated at the route. */
 export function parseAgentFilters(query: Record<string, unknown>): AgentJobFilters {
   return {
     search: typeof query.search === 'string' ? query.search : undefined,
-    statuses: parseStatusList(query.statuses),
     sources: parseList(query.sources) as JobSource[] | undefined,
     workModes: parseList(query.workModes) as WorkMode[] | undefined,
     companyScope: parseCompanyScope(query.companyScope),
     visibility: parseAgentVisibility(query.visibility),
     postedWithinDays: parseNumber(query.postedWithinDays),
+    newSince: parseIsoDate(query.newSince),
     active: parseBool(query.active),
     limit: parseNumber(query.limit),
     pageSize: parseNumber(query.pageSize),
@@ -457,8 +396,9 @@ export function parseAgentFilters(query: Record<string, unknown>): AgentJobFilte
     eligible: parseBool(query.eligible),
     includeUnknownEligibility: parseBool(query.includeUnknownEligibility),
     countries: parseList(query.countries)?.map((c) => c.toUpperCase()),
-    seniorities: parseList(query.seniorities) as Seniority[] | undefined,
+    seniorities: parseSeniorities(query.seniorities),
     collapseDuplicates: parseBool(query.collapseDuplicates),
+    sort: parseSort(query.sort),
   };
 }
 
@@ -473,12 +413,34 @@ function parseList(value: unknown): string[] | undefined {
   return undefined;
 }
 
-const STATUSES: ReadonlySet<ApplicationStatus> = new Set(['to_apply', 'applied', 'interviewing']);
-function parseStatusList(value: unknown): ApplicationStatus[] | undefined {
+const SENIORITY_VALUES: ReadonlySet<string> = new Set([
+  'intern',
+  'entry',
+  'mid',
+  'senior',
+  'staff',
+  'manager',
+  'director',
+]);
+function parseSeniorities(value: unknown): Seniority[] | undefined {
   const list = parseList(value);
   if (!list?.length) return undefined;
-  const filtered = list.filter((s): s is ApplicationStatus => STATUSES.has(s as ApplicationStatus));
+  const filtered = list.filter((s): s is Seniority => SENIORITY_VALUES.has(s));
   return filtered.length ? filtered : undefined;
+}
+
+/** Only accept parseable ISO datetimes; garbage → undefined (fail-open). */
+function parseIsoDate(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value) return undefined;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
+function parseSort(value: unknown): AgentJobFilters['sort'] {
+  if (value === 'newest_seen' || value === 'closing_soon' || value === 'oldest_posted') {
+    return value;
+  }
+  return undefined;
 }
 
 function parseNumber(value: unknown): number | undefined {

@@ -32,33 +32,43 @@ describe('agent cursor (encode/decode)', () => {
 });
 
 describe('parseAgentFilters', () => {
-  it('parses comma-separated statuses/sources/workModes', () => {
+  it('parses comma-separated sources/workModes/seniorities/countries', () => {
     const f = parseAgentFilters({
-      statuses: 'to_apply,applied',
-      sources: 'greenhouse,lever',
-      workModes: 'remote,hybrid',
+      sources: 'usajobs,greenhouse',
+      workModes: 'onsite,hybrid',
+      seniorities: 'entry,intern',
+      countries: 'us,ca',
     });
-    expect(f.statuses).toEqual(['to_apply', 'applied']);
-    expect(f.sources).toEqual(['greenhouse', 'lever']);
-    expect(f.workModes).toEqual(['remote', 'hybrid']);
+    expect(f.sources).toEqual(['usajobs', 'greenhouse']);
+    expect(f.workModes).toEqual(['onsite', 'hybrid']);
+    expect(f.seniorities).toEqual(['entry', 'intern']);
+    expect(f.countries).toEqual(['US', 'CA']); // uppercased
   });
 
-  it('drops invalid status tokens', () => {
-    const f = parseAgentFilters({ statuses: 'to_apply,bogus,interviewing' });
-    expect(f.statuses).toEqual(['to_apply', 'interviewing']);
+  it('drops invalid seniority tokens', () => {
+    const f = parseAgentFilters({ seniorities: 'entry,bogus,mid' });
+    expect(f.seniorities).toEqual(['entry', 'mid']);
   });
 
-  it('returns undefined for empty status list', () => {
-    const f = parseAgentFilters({ statuses: 'bogus,still-bogus' });
-    expect(f.statuses).toBeUndefined();
+  it('returns undefined for an all-invalid seniority list', () => {
+    const f = parseAgentFilters({ seniorities: 'bogus,still-bogus' });
+    expect(f.seniorities).toBeUndefined();
   });
 
-  it('parses booleans (active, includeDescription)', () => {
+  it('parses booleans (active, includeDescription, eligible)', () => {
     expect(parseAgentFilters({ active: 'true' }).active).toBe(true);
     expect(parseAgentFilters({ active: '0' }).active).toBe(false);
     expect(parseAgentFilters({ active: 'maybe' }).active).toBeUndefined();
     expect(parseAgentFilters({ includeDescription: 'true' }).includeDescription).toBe(true);
     expect(parseAgentFilters({}).includeDescription).toBe(false);
+    expect(parseAgentFilters({ eligible: 'true' }).eligible).toBe(true);
+    expect(parseAgentFilters({ eligible: '1' }).eligible).toBe(true);
+    expect(parseAgentFilters({ eligible: 'false' }).eligible).toBe(false);
+    expect(parseAgentFilters({ eligible: '?' }).eligible).toBeUndefined();
+    expect(parseAgentFilters({}).eligible).toBeUndefined();
+    expect(parseAgentFilters({ includeUnknownEligibility: 'true' }).includeUnknownEligibility).toBe(
+      true,
+    );
   });
 
   it('parses numbers (limit, postedWithinDays, page)', () => {
@@ -68,118 +78,101 @@ describe('parseAgentFilters', () => {
     expect(f.page).toBe(3);
   });
 
-  it('clamps visibility to known values', () => {
+  it('clamps visibility and sort to known values', () => {
     expect(parseAgentFilters({ visibility: 'all' }).visibility).toBe('all');
     expect(parseAgentFilters({ visibility: 'something' }).visibility).toBeUndefined();
+    expect(parseAgentFilters({ sort: 'closing_soon' }).sort).toBe('closing_soon');
+    expect(parseAgentFilters({ sort: 'random' }).sort).toBeUndefined();
+    expect(parseAgentFilters({}).sort).toBeUndefined();
   });
 
-  it('parses eligible / includeUnknownEligibility booleans', () => {
-    expect(parseAgentFilters({ eligible: 'true' }).eligible).toBe(true);
-    expect(parseAgentFilters({ eligible: '1' }).eligible).toBe(true);
-    expect(parseAgentFilters({ eligible: 'false' }).eligible).toBe(false);
-    expect(parseAgentFilters({ eligible: '?' }).eligible).toBeUndefined();
-    expect(parseAgentFilters({ includeUnknownEligibility: 'true' }).includeUnknownEligibility).toBe(
-      true,
-    );
-    expect(parseAgentFilters({}).eligible).toBeUndefined();
+  it('parses newSince as an ISO timestamp and rejects garbage', () => {
+    const f = parseAgentFilters({ newSince: '2026-11-28T00:00:00Z' });
+    expect(f.newSince).toBe('2026-11-28T00:00:00.000Z'); // normalised
+    expect(parseAgentFilters({ newSince: 'not-a-date' }).newSince).toBeUndefined();
+    expect(parseAgentFilters({}).newSince).toBeUndefined();
   });
 
-  it('parses countries as a UPPERCASE comma-separated list', () => {
-    expect(parseAgentFilters({ countries: 'us,ca' }).countries).toEqual(['US', 'CA']);
-    expect(parseAgentFilters({}).countries).toBeUndefined();
-  });
-
-  it('parses seniorities and collapseDuplicates', () => {
-    expect(parseAgentFilters({ seniorities: 'senior,staff' }).seniorities).toEqual([
-      'senior',
-      'staff',
-    ]);
+  it('parses collapseDuplicates', () => {
     expect(parseAgentFilters({ collapseDuplicates: 'true' }).collapseDuplicates).toBe(true);
   });
 });
 
 /** Build a minimal AgentJob used by the shape tests below — only the fields
- *  that the route actually serialise, so the test mirrors the contract. */
+ *  the route actually serialises, so the test mirrors the contract. */
 function sampleAgentJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'job-1',
-    externalId: 'gh-42',
-    source: 'greenhouse',
-    company: 'Stripe',
-    companySlug: 'stripe',
-    title: 'Senior Engineer',
-    url: 'https://boards.greenhouse.io/stripe/jobs/42',
+    externalId: 'usajobs-42',
+    source: 'usajobs',
+    company: 'Social Security Administration',
+    title: 'IT Specialist (SYSADMIN)',
+    url: 'https://www.usajobs.gov/job/42',
     location: 'Seattle, WA',
-    workMode: 'remote',
-    salaryMin: 180000,
-    salaryMax: 240000,
+    workMode: 'onsite',
+    salaryMin: 52000,
+    salaryMax: 74000,
     salaryCurrency: 'USD',
     salaryPeriod: 'year',
-    postedAt: '2026-08-01T00:00:00.000Z',
-    firstSeenAt: '2026-08-02T00:00:00.000Z',
-    lastSeenAt: '2026-08-05T00:00:00.000Z',
+    postedAt: '2026-11-20T00:00:00.000Z',
+    closesAt: '2026-12-15T00:00:00.000Z',
+    firstSeenAt: '2026-11-21T00:00:00.000Z',
+    lastSeenAt: '2026-11-27T00:00:00.000Z',
     active: true,
-    tags: ['Engineering'],
-    isTargetCompany: true,
+    tags: ['Information Technology'],
+    isTargetCompany: false,
     acknowledgedAt: null,
     hiddenAt: null,
     descriptionText: null,
-    descriptionHtml: null,
     applyUrl: null,
-    companyDomain: 'stripe.com',
+    companyDomain: null,
     country: 'US',
-    requisitionId: 'gh-42',
-    seniority: 'senior',
+    requisitionId: '42',
+    seniority: 'entry',
     duplicateGroupKey: 'grp-1',
+    locationEligibility: 'eligible',
     dataQuality: {
       hasDescription: false,
       hasApplyUrl: true,
       hasPostedAt: true,
+      hasClosesAt: true,
       locationEligibility: 'eligible',
       country: 'US',
       possibleDuplicate: false,
     },
-    tracker: null,
     ...overrides,
   };
 }
 
-describe('AgentJob shape (description nullability)', () => {
-  it('keeps description fields null by default', () => {
-    const job = sampleAgentJob();
-    expect(job.descriptionText).toBeNull();
-    expect(job.descriptionHtml).toBeNull();
+describe('AgentJob shape', () => {
+  it('keeps descriptionText null by default and populates when present', () => {
+    expect(sampleAgentJob().descriptionText).toBeNull();
+    const withBody = sampleAgentJob({ descriptionText: 'We are hiring…' });
+    expect(withBody.descriptionText).toBe('We are hiring…');
   });
 
-  it('allows description fields to be populated when present', () => {
-    const job = sampleAgentJob({
-      descriptionText: 'We are hiring…',
-      descriptionHtml: '<p>We are hiring…</p>',
+  it('carries the closing date and its data-quality flag', () => {
+    expect(sampleAgentJob().closesAt).toBe('2026-12-15T00:00:00.000Z');
+    expect(sampleAgentJob().dataQuality.hasClosesAt).toBe(true);
+    const noClose = sampleAgentJob({
+      closesAt: null,
+      dataQuality: { ...sampleAgentJob().dataQuality, hasClosesAt: false },
     });
-    expect(job.descriptionText).toBe('We are hiring…');
-    expect(job.descriptionHtml).toBe('<p>We are hiring…</p>');
+    expect(noClose.dataQuality.hasClosesAt).toBe(false);
   });
 
   it('preserves applyUrl and companyDomain as nullable detail fields', () => {
     expect(sampleAgentJob().applyUrl).toBeNull();
-    expect(sampleAgentJob().companyDomain).toBe('stripe.com');
-    expect(sampleAgentJob({ applyUrl: 'https://apply.example.com/j/42' }).applyUrl).toBe(
-      'https://apply.example.com/j/42',
-    );
+    expect(
+      sampleAgentJob({ applyUrl: 'https://apply.example.com/j/42' }).applyUrl,
+    ).toBe('https://apply.example.com/j/42');
+    expect(
+      sampleAgentJob({ companyDomain: 'costco.com' }).companyDomain,
+    ).toBe('costco.com');
   });
 
-  it('includes tracker field that may be null', () => {
-    expect(sampleAgentJob().tracker).toBeNull();
-    const withTracker = sampleAgentJob({
-      tracker: {
-        id: 't-1',
-        jobId: 'job-1',
-        status: 'to_apply',
-        appliedAt: null,
-        notes: null,
-        updatedAt: '2026-08-05T00:00:00.000Z',
-      },
-    });
-    expect(withTracker.tracker?.status).toBe('to_apply');
+  it('carries the stored eligibility bucket', () => {
+    expect(sampleAgentJob().locationEligibility).toBe('eligible');
+    expect(sampleAgentJob().dataQuality.locationEligibility).toBe('eligible');
   });
 });

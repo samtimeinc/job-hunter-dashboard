@@ -86,10 +86,10 @@ export async function scrapeGreenhouse(
           seen !== 'unknown'
             ? seen
             : detectWorkMode([j.title, bodyText].filter(Boolean).join(' ').toLowerCase());
-        // Preserve the original HTML body verbatim and a cleaned plain-text
-        // variant. Both stay null when the board didn't request content
+        // Preserve a cleaned plain-text variant (the raw HTML is no longer
+        // stored — descriptionHtml was dropped 2026-11; text is what every
+        // consumer reads). Null when the board didn't request content
         // (we always pass ?content=true, so it should generally be present).
-        const descriptionHtml = j.content?.trim() ? j.content.trim() : null;
         const descriptionText = bodyText || null;
         return {
           source,
@@ -106,7 +106,6 @@ export async function scrapeGreenhouse(
             j.metadata?.map((m) => m.value).filter(Boolean) ??
             [],
           descriptionText,
-          descriptionHtml,
           // Greenhouse's per-job id is the canonical ATS requisition id.
           requisitionId: j.id != null ? String(j.id) : null,
           country: detectCountry(locationName),

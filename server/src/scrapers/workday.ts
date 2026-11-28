@@ -206,7 +206,6 @@ export async function scrapeWorkday(
       // honestly (no fabrication).
       const detail = path ? (enriched.get(path) ?? null) : null;
       const descriptionText = detail?.description?.trim() || listingDescription || null;
-      const descriptionHtml = detail?.descriptionHtml ?? null;
 
       // postedAt: list `postedOn` is a relative string ("Posted 9 Days
       // Ago") — never trust it. The JSON-LD `datePosted` is a real ISO date.
@@ -214,6 +213,13 @@ export async function scrapeWorkday(
       if (detail?.datePosted) {
         const d = new Date(detail.datePosted);
         if (Number.isFinite(d.getTime())) postedAt = d;
+      }
+      // closesAt: JSON-LD `validThrough` — a real closing date when the
+      // tenant publishes one (most don't; null is normal, never fabricated).
+      let closesAt: Date | null = null;
+      if (detail?.closesAt) {
+        const d = new Date(detail.closesAt);
+        if (Number.isFinite(d.getTime())) closesAt = d;
       }
 
       // Location: prefer the structured JSON-LD locality when the list only
@@ -242,8 +248,8 @@ export async function scrapeWorkday(
         location,
         workMode,
         postedAt,
+        closesAt,
         descriptionText,
-        descriptionHtml,
         applyUrl,
         country,
         requisitionId,

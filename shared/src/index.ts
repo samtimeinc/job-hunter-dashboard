@@ -19,8 +19,6 @@ export type JobSource =
 
 export type WorkMode = 'remote' | 'hybrid' | 'onsite' | 'unknown';
 
-export type ApplicationStatus = 'to_apply' | 'applied' | 'interviewing';
-
 /** Heuristic seniority band inferred from a job title. Mirrors the server
  *  `Seniority` type — kept in shared so the dashboard can type-tag filters
  *  without importing server internals. */
@@ -36,7 +34,10 @@ export type Seniority =
 /** Eligibility bucket an agent can route on. */
 export type LocationEligibility = 'eligible' | 'ineligible' | 'unknown';
 
-/** Canonical job record as stored in the DB and returned by the API. */
+/** Canonical job record as stored in the DB and returned by the API.
+ *  NOTE: this app is a candidate pool — it never records application
+ *  statuses (the old application tracker was removed in the 2026-11
+ *  repurpose; status tracking lives outside). */
 export interface Job {
   id: string;
   externalId: string;
@@ -52,19 +53,23 @@ export interface Job {
   salaryCurrency: string | null;
   salaryPeriod?: 'year' | 'hour' | null;
   postedAt: string | null;
+  /** When the posting stops accepting applications. Only sources that
+   *  publish closing dates populate this (USAJOBS `ApplicationCloseDate`
+   *  today; NeoGov/UWHires when those adapters land). Null otherwise. */
+  closesAt?: string | null;
   firstSeenAt: string;
   lastSeenAt: string;
-  /** Tags/categories pulled from the source (e.g. ["React", "TypeScript"]). */
+  /** Tags/categories pulled from the source. */
   tags: string[];
   isTargetCompany: boolean;
-  /** Null until the user clicks "Mark all seen" — null = "New". */
+  /** Null until "mark reviewed" is triggered — null = "new". Reused as the
+   *  agent's "reviewed by agent" stamp so "new since last visit" stays
+   *  meaningful for both consumers. */
   acknowledgedAt?: string | null;
   /** Timestamp when the user hid this job, or null if it's still visible. */
   hiddenAt?: string | null;
   /** Plain-text job description. Null when the source provides none. */
   descriptionText?: string | null;
-  /** Original HTML description (Greenhouse content, Adzuna HTML). Null otherwise. */
-  descriptionHtml?: string | null;
   /** Direct application URL from the source, if distinct from `url`. */
   applyUrl?: string | null;
   /** Normalised company domain (e.g. "stripe.com"). Null when unknown. */
@@ -82,18 +87,10 @@ export interface Job {
    *  requisition id when present). Two rows that share this key are
    *  candidates for de-duplication display — they are NOT auto-collapsed. */
   duplicateGroupKey?: string | null;
+  /** Stored location-eligibility bucket computed at insert time (and by the
+   *  agent API for older rows). Lets filters/sorts run in SQL. */
+  locationEligibility?: LocationEligibility | null;
   active?: boolean;
-  /** Application tracker row linked to this job, if any. */
-  tracker?: ApplicationTracker | null;
-}
-
-export interface ApplicationTracker {
-  id: string;
-  jobId: string;
-  status: ApplicationStatus;
-  appliedAt: string | null;
-  notes: string | null;
-  updatedAt: string;
 }
 
 export interface JobListResponse {
@@ -115,7 +112,6 @@ export type Visibility = 'active' | 'hidden';
 export interface JobFilters {
   search?: string;
   sources?: JobSource[];
-  statuses?: ApplicationStatus[];
   workModes?: WorkMode[];
   companyScope?: CompanyScope;
   /** Controls whether hidden jobs are returned. Defaults to 'active'. */
@@ -130,7 +126,6 @@ export interface JobFilters {
 export interface StatsResponse {
   total: number;
   newSinceLastVisit: number;
-  byStatus: Record<ApplicationStatus, number>;
   bySource: Record<string, number>;
   targetCompanyCount: number;
 }
@@ -144,7 +139,7 @@ export interface ScanResult {
   errors: { source: string; message: string }[];
 }
 
-/** Mark jobs as acknowledged so the "new" badge clears. */
+/** Mark jobs as acknowledged/reviewed so the "new" badge clears. */
 export interface AcknowledgeResponse {
   acknowledgedAt: string;
 }
@@ -154,18 +149,41 @@ export interface VisibilityUpdateResponse {
   hiddenAt: string | null;
 }
 
-export interface UpdateTrackerRequest {
-  status: ApplicationStatus;
-  appliedAt?: string | null;
-  notes?: string | null;
-}
-
 /** Target-company + keyword config managed via /api/settings. */
 export interface DashboardSettings {
   targetCompanies: string[];
   keywords: string[];
   locations: string[];
 }
+
+/** ── Dashboard panels (the whole human-facing surface) ────────────────── */
+
+/** Why a row is in the "closing soon" panel. Honest labels: only rows with
+ *  a known `closesAt` are ever "closing soon"; rows without one appear as
+ *  "longest posted" (oldest still-active postings), never as expiring. */
+export type PanelReason = 'closing_soon' | 'longest_posted';
+
+export interface PanelJob extends Job {
+  reason: PanelReason;
+}
+
+/** A "best fit" row — same job plus its mechanical fit score over the
+ *  harvest criteria (role-family keyword match, seniority band, location
+ *  eligibility bucket, data-quality flags). Purely structural; contains NO
+ *  personal/resume data (this repo and its API are public). */
+export interface FitJob extends Job {
+  fitScore: number;
+  /** Per-criterion score contribution so the number is explainable. */
+  fitBreakdown: Record<string, number>;
+}
+
+export interface DashboardPanelsResponse {
+  bestFits: FitJob[];
+  closingSoon: PanelJob[];
+  generatedAt: string;
+}
+
+/** ── Agent API ─────────────────────────────────────────────────────────── */
 
 /** Agent-facing job. Same as {@link Job} but with `active` and the detail
  *  fields always present (description fields only when requested by the
@@ -176,11 +194,9 @@ export interface AgentJob extends Job {
    *  for actionability without inspecting every nullable field individually.
    *  Always present on agent responses (low-cost, high-signal). */
   dataQuality: AgentJobDataQuality;
-  /** Canonical duplicate-group key for sibling records that may describe the
-   *  same position. Same company + normalised title + normalised location
-   *  + stable requisition id (when available) ⇒ shared key. Two jobs with
-   *  the same key are candidates for de-duplication display; they are NOT
-   *  automatically collapsed — the original rows stay addressable. */
+  /** Canonical duplicate-group key for sibling records that may describe
+   *  the same position. Two jobs with the same key are candidates for
+   *  de-duplication display; they are NOT automatically collapsed. */
   duplicateGroupKey: string;
 }
 
@@ -194,13 +210,16 @@ export interface AgentJobDataQuality {
   hasApplyUrl: boolean;
   /** True when postedAt is non-null. */
   hasPostedAt: boolean;
-  /** Eligibility bucket from computeLocationEligibility(). */
+  /** True when closesAt is known (so "closest to expiration" is real). */
+  hasClosesAt: boolean;
+  /** Eligibility bucket (stored at insert; computed at query time for rows
+   *  that predate the column). */
   locationEligibility: LocationEligibility;
   /** Resolved ISO-2 country code (debug aid for eligibility decisions). */
   country: string | null;
   /** True when this job shares a group key with at least one other row in the
-   *  DB. False when this row is the unique occupant of its group. Populated
-   *  at query time by a single per-page `IN (group_key, …)` lookup. */
+   *  DB. Populated at query time by a single per-page `IN (group_key, …)`
+   *  lookup. */
   possibleDuplicate: boolean;
 }
 
@@ -213,17 +232,17 @@ export interface AgentJobListResponse {
   nextCursor: string | null;
 }
 
-/** Filters accepted by the agent job search. Mirrors the dashboard filters
- *  (minus new-since-visit) plus a cursor pagination mode and a description
- *  inclusion flag. */
+/** Filters accepted by the agent job search. */
 export interface AgentJobFilters {
   search?: string;
-  statuses?: ApplicationStatus[];
   sources?: JobSource[];
   workModes?: WorkMode[];
   companyScope?: CompanyScope;
   visibility?: Visibility | 'all';
   postedWithinDays?: number;
+  /** Only rows first seen at/after this ISO timestamp — "new since my last
+   *  pull" for incremental agent syncs. */
+  newSince?: string;
   /** When false, includes only jobs still seen in the last scan (default). */
   active?: boolean;
   limit?: number;
@@ -234,31 +253,26 @@ export interface AgentJobFilters {
   /** Opaque cursor string returned from a previous response. Preferred over
    *  `page` for stable iteration. */
   cursor?: string;
-  /** When true, include descriptionText/descriptionHtml on each job. */
+  /** When true, include descriptionText on each job. */
   includeDescription?: boolean;
-  /** When true, restrict results to jobs whose country is in the eligible
-   *  set with a confident signal (`locationEligibility = 'eligible'`).
-   *  DOES NOT change what was inserted by the dashboard — the dashboard keeps
-   *  using passesLocationFilter for browsing. This is a stricter,
-   *  agent-facing gate so an automated workflow only acts on in-target
-   *  postings. */
+  /** When true, restrict results to the location-eligible bucket
+   *  (in-radius WA on-site/hybrid, or explicit-US-remote). DOES NOT change
+   *  what the dashboard inserts — this is the stricter agent-facing gate. */
   eligible?: boolean;
-  /** When true, also include roles with eligibility = 'unknown' (i.e. not
+  /** When true, also include 'unknown'-eligibility rows (i.e. not
    *  confirmed-out-of-target). Combined with `eligible` this lets an agent
-   *  request "eligible + review-needed" without the ineligible noise. */
+   *  request "eligible + review-needed" without ineligible noise. */
   includeUnknownEligibility?: boolean;
   /** Filter by ISO-2 country code(s) — e.g. `countries=US`. */
   countries?: string[];
-  /** Filter by inferred seniority bands. */
+  /** Career-stage filter: inferred seniority bands (entry, intern, mid). */
   seniorities?: Seniority[];
   /** Optional grouping fold: when true, collapse sibling jobs sharing a
    *  duplicateGroupKey to a single representative row per group (the newest).
-   *  Default false — every row stays addressable. Useful when an agent wants
-   *  a unique-company/title/location view without manual dedup. */
+   *  Default false — every row stays addressable. */
   collapseDuplicates?: boolean;
-}
-
-/** Returned by the agent tracker endpoint after an upsert. */
-export interface AgentTrackerResponse {
-  tracker: ApplicationTracker;
+  /** Result ordering. Default 'newest_seen' (stable for cursor pagination);
+   *  'closing_soon' = soonest closesAt first (nulls last); 'oldest_posted' =
+   *  longest-posted first. */
+  sort?: 'newest_seen' | 'closing_soon' | 'oldest_posted';
 }

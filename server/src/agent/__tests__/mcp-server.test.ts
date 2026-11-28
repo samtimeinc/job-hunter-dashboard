@@ -30,12 +30,10 @@ describe('MCP server (agent adapter)', () => {
     expect(reg).toBeTypeOf('object');
     expect(reg).not.toBeNull();
     const names = Object.keys(reg ?? {});
-    expect(names).toEqual(
-      expect.arrayContaining(['search_jobs', 'get_job', 'update_application_status']),
-    );
+    expect(names).toEqual(expect.arrayContaining(['search_jobs', 'get_job', 'ack_job']));
   });
 
-  it('does not register an application-submission tool', () => {
+  it('does not register an application-submission or status-tracking tool', () => {
     const server = buildMcpServer();
     const reg = (
       server as unknown as {
@@ -45,5 +43,8 @@ describe('MCP server (agent adapter)', () => {
     const names = Object.keys(reg ?? {});
     expect(names).not.toContain('submit_application');
     expect(names).not.toContain('apply_to_job');
+    // The tracker was removed with the 2026-11 repurpose — status tracking
+    // lives outside this app; the tank never records application statuses.
+    expect(names).not.toContain('update_application_status');
   });
 });

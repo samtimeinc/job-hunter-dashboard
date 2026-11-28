@@ -18,7 +18,11 @@ import {
   type RawJob,
   type ScraperResult,
 } from './types.js';
-import { detectCountry, detectSeniority } from './eligibility.js';
+import {
+  computeLocationEligibility,
+  detectCountry,
+  detectSeniority,
+} from './eligibility.js';
 import { computeDuplicateGroupKey } from '../db/queries/dedupe.js';
 
 /** Fallback harvest keywords when the settings store is empty — the
@@ -235,6 +239,7 @@ export async function runScan(): Promise<ScanResult[]> {
             salaryCurrency: job.salaryCurrency ?? null,
             salaryPeriod: job.salaryPeriod ?? null,
             postedAt: job.postedAt ?? null,
+            closesAt: job.closesAt ?? null,
             tags: job.tags ?? [],
             isTargetCompany: isTargetCompany(job.company),
             // Pass through the detail fields so they persist alongside the
@@ -243,13 +248,17 @@ export async function runScan(): Promise<ScanResult[]> {
             // at the chokepoint — live source payloads occasionally ship the
             // id as a JSON number and the DB column is text.
             descriptionText: job.descriptionText ?? null,
-            descriptionHtml: job.descriptionHtml ?? null,
             applyUrl: job.applyUrl ?? null,
             companyDomain: job.companyDomain ?? null,
             country: job.country ?? null,
             requisitionId: job.requisitionId != null ? String(job.requisitionId) : null,
             seniority: job.seniority ?? null,
             duplicateGroupKey: job.duplicateGroupKey ?? null,
+            locationEligibility: computeLocationEligibility(
+              job.country ?? null,
+              job.location ?? null,
+              job.workMode,
+            ),
           })),
         );
         insertedBySource.set(source, inserted);

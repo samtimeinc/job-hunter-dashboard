@@ -1,22 +1,13 @@
 import {
   pgTable,
+  pgEnum,
   text,
   timestamp,
   integer,
   boolean,
   unique,
-  primaryKey,
-  pgEnum,
   index,
 } from 'drizzle-orm/pg-core';
-
-export type ApplicationStatus = 'to_apply' | 'applied' | 'interviewing';
-
-export const applicationStatusEnum = pgEnum('application_status', [
-  'to_apply',
-  'applied',
-  'interviewing',
-]);
 
 export type WorkMode = 'remote' | 'hybrid' | 'onsite' | 'unknown';
 
@@ -58,26 +49,32 @@ export const jobs = pgTable(
     salaryCurrency: text('salary_currency'),
     salaryPeriod: text('salary_period').$type<'year' | 'hour'>(),
     postedAt: timestamp('posted_at', { withTimezone: true }),
+    /** When the posting stops accepting applications. Only sources that
+     *  publish closing dates populate this (USAJOBS ApplicationCloseDate
+     *  today; NeoGov/UWHires when those adapters land). Null otherwise —
+     *  never fabricated. */
+    closesAt: timestamp('closes_at', { withTimezone: true }),
     firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
     /** Job still appeared in the most recent scan. False = stale/closed. */
     active: boolean('active').notNull().default(true),
     tags: text('tags').array().notNull(),
     isTargetCompany: boolean('is_target_company').notNull().default(false),
-    /** Becomes null the first time a user "visits" after the job appeared. */
+    /** Becomes non-null the first time the row is marked reviewed — by the
+     *  human dashboard ("mark all seen") or by an agent via the agent API's
+     *  ack endpoint. Null = "new". */
     acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
     /** Set when the user manually hides a job — excluded from default views. */
     hiddenAt: timestamp('hidden_at', { withTimezone: true }),
     /** Plain-text job description as normalised by the scraper. Null when the
      *  source exposes no description (Remotive, Workday list-endpoint,
-     *  Playwright). Never fabricated. */
+     *  Playwright). Never fabricated.
+     *  (descriptionHtml was dropped 2026-11 — it doubled storage for no
+     *  consumer value; text is what every consumer reads.) */
     descriptionText: text('description_text'),
-    /** Original HTML description when the scraper received HTML (Greenhouse
-     *  `content`, Adzuna `description` if it ships HTML). Null otherwise. */
-    descriptionHtml: text('description_html'),
-    /** Direct application URL from the source (e.g. iCIMS `apply_url`, Ashby
-     *  `applyUrl`). Null when not provided. Distinct from the canonical `url`
-     *  which may point at a stable details page. */
+    /** Direct application URL from the source. Null when not provided.
+     *  Distinct from the canonical `url` which may point at a stable
+     *  details page. */
     applyUrl: text('apply_url'),
     /** Normalised company domain (e.g. "stripe.com") used to reconstruct
      *  careers links. Null when not derivable from the source payload. */
@@ -96,46 +93,32 @@ export const jobs = pgTable(
       'intern' | 'entry' | 'mid' | 'senior' | 'staff' | 'manager' | 'director'
     >(),
     /** Canonical duplicate-group key (see server/src/db/queries/dedupe.ts).
-     *  Two rows share this key when they may describe the same position
-     *  (same req id, or — when no req id exists — same company + title +
-     *  location). Indexed so the agent API's possibleDuplicate lookup is a
-     *  cheap `WHERE IN (...) GROUP BY` rather than a full scan. */
+     *  Two rows share this key when they may describe the same position.
+     *  Indexed so the agent API's possibleDuplicate lookup is a cheap
+     *  `WHERE IN (...) GROUP BY` rather than a full scan. */
     duplicateGroupKey: text('duplicate_group_key'),
+    /** Stored eligibility bucket from computeLocationEligibility() at insert
+     *  time, so agent filters/sorts are exact SQL instead of per-row JS. */
+    locationEligibility: text('location_eligibility').$type<
+      'eligible' | 'ineligible' | 'unknown'
+    >(),
   },
   (t) => ({
     uniqExternal: unique('jobs_external_unique').on(t.source, t.externalId),
     byDuplicateGroupKey: index('jobs_duplicate_group_key_idx').on(t.duplicateGroupKey),
     byCountry: index('jobs_country_idx').on(t.country),
-  }),
-);
-
-export const applicationTrackers = pgTable(
-  'application_trackers',
-  {
-    id: text('id').primaryKey(),
-    jobId: text('job_id')
-      .notNull()
-      .references(() => jobs.id, { onDelete: 'cascade' }),
-    status: applicationStatusEnum('status').notNull().default('to_apply'),
-    appliedAt: timestamp('applied_at', { withTimezone: true }),
-    notes: text('notes'),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => ({
-    uniqJob: unique('application_trackers_job_unique').on(t.jobId),
+    byClosesAt: index('jobs_closes_at_idx').on(t.closesAt),
   }),
 );
 
 /** Tiny key/value table for dashboard-level settings (target companies,
- *  keywords, locations). Single row keyed by 'global'. */
+ *  keywords, locations). Single row keyed by 'global'.
+ *  (application_trackers was dropped 2026-11 — the dashboard never records
+ *  application statuses; status tracking lives outside this app.) */
 export const settings = pgTable('settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
 });
 
 export type JobRow = typeof jobs.$inferSelect;
-export type ApplicationTrackerRow = typeof applicationTrackers.$inferSelect;
 export type SettingsRow = typeof settings.$inferSelect;
-
-/** Convention from agents.md: never hand-edit migrations, this just declares them. */
-void primaryKey;

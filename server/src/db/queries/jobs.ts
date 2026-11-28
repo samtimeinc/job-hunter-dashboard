@@ -1,12 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
-import type {
-  ApplicationStatus,
-  Job,
-  JobFilters,
-  JobListResponse,
-  JobSource,
-  WorkMode,
-} from '@jobhunt/shared';
+import type { Job, JobFilters, JobListResponse, JobSource, WorkMode } from '@jobhunt/shared';
 import { db, schema } from '../client.js';
 import { newId } from './helpers.js';
 
@@ -14,8 +7,9 @@ const DEFAULT_LIMIT = 100;
 /** Guard against absurd values coming from the client. */
 const MAX_LIMIT = 200;
 
-/** One-shot fetch for the dashboard: filtered jobs joined with trackers,
- *  plus count of new-since-last-visit for the badge. */
+/** One-shot fetch for the dashboard: filtered jobs plus the count of
+ *  new-since-last-visit for the badge. (The application-tracker join and
+ *  status filters were removed with the 2026-11 tracker strip.) */
 export async function listJobs(filters: JobFilters = {}): Promise<JobListResponse> {
   const conditions = [eq(schema.jobs.active, true)];
 
@@ -49,38 +43,6 @@ export async function listJobs(filters: JobFilters = {}): Promise<JobListRespons
     // posted_at may be null for sources without it; treat null as "recent enough"
     conditions.push(or(isNull(schema.jobs.postedAt), gte(schema.jobs.postedAt, cutoff))!);
   }
-  if (filters.statuses?.length) {
-    // Tracker status filter. A job only has a tracker row when the user has
-    // touched it (status defaults to 'to_apply' once set, but bare jobs have
-    // no tracker at all). Two sensible modes:
-    //   • statuses includes 'to_apply' → also surface untouched jobs
-    //   • statuses excludes 'to_apply' → only jobs with an explicit tracker
-    const includeUntouched = filters.statuses.includes('to_apply');
-    const explicitStatuses = filters.statuses.filter((s) => s !== 'to_apply');
-    if (includeUntouched && explicitStatuses.length === 0) {
-      // Either no tracker, or tracker status is 'to_apply'. Logically the
-      // default state of every job is "to apply", so this is a no-op beyond
-      // excluding statuses != 'to_apply' on tracked rows.
-      conditions.push(
-        or(
-          isNull(schema.applicationTrackers.jobId),
-          eq(schema.applicationTrackers.status, 'to_apply'),
-        )!,
-      );
-    } else if (includeUntouched && explicitStatuses.length > 0) {
-      conditions.push(
-        or(
-          isNull(schema.applicationTrackers.jobId),
-          inArray(schema.applicationTrackers.status, filters.statuses as ApplicationStatus[]),
-        )!,
-      );
-    } else {
-      // Only tracked jobs whose status is in the requested set.
-      conditions.push(
-        inArray(schema.applicationTrackers.status, explicitStatuses as ApplicationStatus[]),
-      );
-    }
-  }
 
   const where = and(...conditions);
 
@@ -90,38 +52,23 @@ export async function listJobs(filters: JobFilters = {}): Promise<JobListRespons
   const page = Math.max(1, filters.page ?? 1);
   const offset = (page - 1) * requestedLimit;
 
-  const hasStatusFilter = Boolean(filters.statuses?.length);
-  // Build the count query with the same join as the list query when the filter
-  // references tracker columns; otherwise count jobs directly (cheaper).
-  const countQuery = hasStatusFilter
-    ? db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(schema.jobs)
-        .leftJoin(schema.applicationTrackers, eq(schema.applicationTrackers.jobId, schema.jobs.id))
-        .where(where)
-    : db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(schema.jobs)
-        .where(where);
-
   const [rows, [totalRow], [newCount]] = await Promise.all([
     db
-      .select({
-        job: schema.jobs,
-        tracker: schema.applicationTrackers,
-      })
+      .select()
       .from(schema.jobs)
-      .leftJoin(schema.applicationTrackers, eq(schema.applicationTrackers.jobId, schema.jobs.id))
       .where(where)
       .orderBy(
-        // Unacknowledged jobs first (the "new" badge), then newest postings
+        // Unreviewed jobs first (the "new" badge), then newest postings
         asc(schema.jobs.acknowledgedAt),
         desc(schema.jobs.postedAt),
         desc(schema.jobs.firstSeenAt),
       )
       .limit(requestedLimit)
       .offset(offset),
-    countQuery,
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.jobs)
+      .where(where),
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(schema.jobs)
@@ -134,7 +81,7 @@ export async function listJobs(filters: JobFilters = {}): Promise<JobListRespons
       ),
   ]);
 
-  const jobs = rows.map((r) => serializeJob(r.job, r.tracker ?? null));
+  const jobs = rows.map(serializeJob);
 
   return {
     jobs,
@@ -149,13 +96,22 @@ function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
 
-/** Mark all currently-unacknowledged jobs as seen. Clears the badge. */
+/** Mark all currently-unreviewed jobs as seen. Clears the badge. */
 export async function acknowledgeAll(): Promise<{ acknowledgedAt: string }> {
   const now = new Date();
   await db
     .update(schema.jobs)
     .set({ acknowledgedAt: now })
     .where(isNull(schema.jobs.acknowledgedAt));
+  return { acknowledgedAt: now.toISOString() };
+}
+
+/** Stamp a single job as reviewed (used by the agent API's ack endpoint —
+ *  the "reviewed by agent" signal that makes "new since last visit"
+ *  meaningful for incremental agent syncs). */
+export async function acknowledgeJob(jobId: string): Promise<{ acknowledgedAt: string }> {
+  const now = new Date();
+  await db.update(schema.jobs).set({ acknowledgedAt: now }).where(eq(schema.jobs.id, jobId));
   return { acknowledgedAt: now.toISOString() };
 }
 
@@ -188,10 +144,11 @@ export interface UpsertJobInput {
   salaryCurrency?: string | null;
   salaryPeriod?: 'year' | 'hour' | null;
   postedAt?: Date | null;
+  /** Closing date when the source publishes one. Never fabricated. */
+  closesAt?: Date | null;
   tags?: string[];
   isTargetCompany: boolean;
   descriptionText?: string | null;
-  descriptionHtml?: string | null;
   applyUrl?: string | null;
   companyDomain?: string | null;
   country?: string | null;
@@ -206,6 +163,7 @@ export interface UpsertJobInput {
     | 'director'
     | null;
   duplicateGroupKey?: string | null;
+  locationEligibility?: 'eligible' | 'ineligible' | 'unknown' | null;
 }
 
 /** How many jobs to write per DB round-trip. Neon HTTP round-trips are the
@@ -235,17 +193,20 @@ function toJobRow(input: UpsertJobInput) {
     postedAt: input.postedAt && Number.isFinite(input.postedAt.getTime())
       ? input.postedAt
       : null,
+    closesAt: input.closesAt && Number.isFinite(input.closesAt.getTime())
+      ? input.closesAt
+      : null,
     tags: input.tags ?? [],
     isTargetCompany: input.isTargetCompany,
     active: true,
     descriptionText: input.descriptionText ?? null,
-    descriptionHtml: input.descriptionHtml ?? null,
     applyUrl: input.applyUrl ?? null,
     companyDomain: input.companyDomain ?? null,
     country: input.country ?? null,
     requisitionId: input.requisitionId ?? null,
     seniority: input.seniority ?? null,
     duplicateGroupKey: input.duplicateGroupKey ?? null,
+    locationEligibility: input.locationEligibility ?? null,
   };
 }
 
@@ -304,18 +265,19 @@ export async function upsertJobs(inputs: UpsertJobInput[]): Promise<{ inserted: 
             salaryCurrency: sql`excluded.salary_currency`,
             salaryPeriod: sql`excluded.salary_period`,
             postedAt: sql`excluded.posted_at`,
+            closesAt: sql`excluded.closes_at`,
             tags: sql`excluded.tags`,
             // Refresh detail fields on every scan so corrections from the
             // source propagate. Sources that don't provide a field write
             // null, which keeps us honest about "we don't have it".
             descriptionText: sql`excluded.description_text`,
-            descriptionHtml: sql`excluded.description_html`,
             applyUrl: sql`excluded.apply_url`,
             companyDomain: sql`excluded.company_domain`,
             country: sql`excluded.country`,
             requisitionId: sql`excluded.requisition_id`,
             seniority: sql`excluded.seniority`,
             duplicateGroupKey: sql`excluded.duplicate_group_key`,
+            locationEligibility: sql`excluded.location_eligibility`,
           },
         });
     }
@@ -363,10 +325,7 @@ export async function deactivateStaleJobs(maxAgeDays = 60): Promise<number> {
 
 /** Convert DB row (Date-typed timestamps) to JSON-safe shape that matches
  *  the shared Job type (ISO strings). */
-function serializeJob(
-  row: typeof schema.jobs.$inferSelect,
-  tracker: typeof schema.applicationTrackers.$inferSelect | null,
-): Job {
+function serializeJob(row: typeof schema.jobs.$inferSelect): Job {
   return {
     id: row.id,
     externalId: row.externalId,
@@ -382,6 +341,7 @@ function serializeJob(
     salaryCurrency: row.salaryCurrency ?? null,
     salaryPeriod: row.salaryPeriod ?? null,
     postedAt: row.postedAt ? row.postedAt.toISOString() : null,
+    closesAt: row.closesAt ? row.closesAt.toISOString() : null,
     firstSeenAt: row.firstSeenAt.toISOString(),
     lastSeenAt: row.lastSeenAt.toISOString(),
     tags: row.tags ?? [],
@@ -390,23 +350,13 @@ function serializeJob(
     hiddenAt: row.hiddenAt ? row.hiddenAt.toISOString() : null,
     // Detail fields — nullable; remaining null until the source provides them.
     descriptionText: row.descriptionText ?? null,
-    descriptionHtml: row.descriptionHtml ?? null,
     applyUrl: row.applyUrl ?? null,
     companyDomain: row.companyDomain ?? null,
     country: row.country ?? null,
     requisitionId: row.requisitionId ?? null,
     seniority: row.seniority ?? null,
     duplicateGroupKey: row.duplicateGroupKey ?? null,
+    locationEligibility: row.locationEligibility ?? null,
     active: row.active,
-    tracker: tracker
-      ? {
-          id: tracker.id,
-          jobId: tracker.jobId,
-          status: tracker.status,
-          appliedAt: tracker.appliedAt ? tracker.appliedAt.toISOString() : null,
-          notes: tracker.notes ?? null,
-          updatedAt: tracker.updatedAt.toISOString(),
-        }
-      : null,
   };
 }

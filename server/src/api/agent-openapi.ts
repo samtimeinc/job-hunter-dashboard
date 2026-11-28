@@ -3,12 +3,16 @@
  *
  * Also served at GET /api/agent/openapi.json (behind AGENT_API_KEY).
  *
+ * v2 (2026-11): the application tracker was REMOVED — this tank is a
+ * candidate pool for an external verification workflow and never records
+ * application statuses. The only write is POST /jobs/{id}/ack, the
+ * "reviewed by agent" stamp that powers incremental `newSince` syncs.
+ *
  * Notes on the schema shapes:
  *  - All timestamp fields are RFC 3339 / ISO-8601 strings (UTC).
  *  - Nullable fields use `nullable: true` per OAS 3.0.
- *  - Description fields are present on the Job schema but omitted from the
- *    search list response unless `includeDescription=true` is requested —
- *    see the description-per-query extensions on the search operation.
+ *  - The description body is present on the Job schema but omitted from the
+ *    search list response unless `includeDescription=true` is requested.
  */
 const ERROR_RESPONSE = {
   content: {
@@ -58,11 +62,15 @@ const JOB_SCHEMA = {
         'remotive',
         'adzuna',
         'active-jobs-db',
+        'usajobs',
         'greenhouse',
         'lever',
         'ashby',
         'playwright',
         'workday',
+        'neogov',
+        'icims',
+        'uwhires',
       ],
     },
     company: { type: 'string' },
@@ -78,7 +86,7 @@ const JOB_SCHEMA = {
     companyDomain: {
       type: 'string',
       nullable: true,
-      description: 'Normalised company domain e.g. "stripe.com". Null when not derivable.',
+      description: 'Normalised company domain e.g. "costco.com". Null when not derivable.',
     },
     location: { type: 'string', nullable: true },
     workMode: { type: 'string', enum: ['remote', 'hybrid', 'onsite', 'unknown'] },
@@ -91,6 +99,13 @@ const JOB_SCHEMA = {
     salaryCurrency: { type: 'string', nullable: true, example: 'USD' },
     salaryPeriod: { type: 'string', enum: ['year', 'hour'], nullable: true },
     postedAt: { type: 'string', format: 'date-time', nullable: true },
+    closesAt: {
+      type: 'string',
+      format: 'date-time',
+      nullable: true,
+      description:
+        'When the posting stops accepting applications. Only sources that publish closing dates populate this (USAJOBS ApplicationCloseDate, Workday JSON-LD validThrough). Null otherwise — never fabricated. `sort=closing_soon` orders these soonest-first with nulls last.',
+    },
     firstSeenAt: { type: 'string', format: 'date-time' },
     lastSeenAt: { type: 'string', format: 'date-time' },
     active: {
@@ -99,19 +114,19 @@ const JOB_SCHEMA = {
     },
     tags: { type: 'array', items: { type: 'string' } },
     isTargetCompany: { type: 'boolean' },
-    acknowledgedAt: { type: 'string', format: 'date-time', nullable: true },
+    acknowledgedAt: {
+      type: 'string',
+      format: 'date-time',
+      nullable: true,
+      description:
+        'Null until marked reviewed (dashboard "mark all seen" or POST /jobs/{id}/ack). The "new since last visit/pull" signal.',
+    },
     hiddenAt: { type: 'string', format: 'date-time', nullable: true },
     descriptionText: {
       type: 'string',
       nullable: true,
       description:
         'Plain-text job body normalised by the scraper. Null when the source exposes no description (Remotive, Workday list endpoint, Playwright). Always null on the search list unless includeDescription=true.',
-    },
-    descriptionHtml: {
-      type: 'string',
-      nullable: true,
-      description:
-        'Original HTML description when the scraper received HTML (Greenhouse `content`, Adzuna/text-only sources leave this null).',
     },
     country: {
       type: 'string',
@@ -129,12 +144,20 @@ const JOB_SCHEMA = {
       type: 'string',
       nullable: true,
       enum: ['intern', 'entry', 'mid', 'senior', 'staff', 'manager', 'director'],
-      description: 'Heuristic seniority band inferred from the title. Null when inconclusive.',
+      description:
+        'Heuristic seniority band inferred from the title (IT-support-tuned). Senior/staff/manager/director bands never persist — the harvest targets entry / early career.',
     },
     duplicateGroupKey: {
       type: 'string',
       description:
         'Canonical hash of (company, title, location, requisition id). Two jobs sharing this key are candidates for de-duplication display; they are NOT auto-collapsed.',
+    },
+    locationEligibility: {
+      type: 'string',
+      nullable: true,
+      enum: ['eligible', 'ineligible', 'unknown'],
+      description:
+        "Stored location-eligibility bucket computed at insert. 'eligible' = in-radius WA on-site/hybrid or explicit-US remote. 'ineligible' = confident out-of-target (Tri-Cities, other states, non-US). 'unknown' = ambiguous (bare Remote, bare WA) — review-needed.",
     },
     dataQuality: {
       type: 'object',
@@ -142,6 +165,7 @@ const JOB_SCHEMA = {
         'hasDescription',
         'hasApplyUrl',
         'hasPostedAt',
+        'hasClosesAt',
         'locationEligibility',
         'country',
         'possibleDuplicate',
@@ -161,11 +185,15 @@ const JOB_SCHEMA = {
           type: 'boolean',
           description: 'True when postedAt is non-null — the source exposed a real posting date.',
         },
+        hasClosesAt: {
+          type: 'boolean',
+          description:
+            'True when closesAt is known — "closest to expiration" is a real date for this row, not a fallback.',
+        },
         locationEligibility: {
           type: 'string',
           enum: ['eligible', 'ineligible', 'unknown'],
-          description:
-            "Country-eligibility bucket. 'eligible' = clearly within the target markets (default: United States). 'ineligible' = clearly outside (e.g. Canada-Remote when only US is configured). 'unknown' = ambiguous/remote-without-country — agent should treat as review-needed.",
+          description: 'Same as the top-level field; mirrored here for one-read ranking.',
         },
         country: {
           type: 'string',
@@ -179,23 +207,6 @@ const JOB_SCHEMA = {
         },
       },
     },
-    tracker: {
-      oneOf: [{ $ref: '#/components/schemas/ApplicationTracker' }, { type: 'null' }],
-      description: 'Linked tracker row, or null if the job has no tracker yet.',
-    },
-  },
-};
-
-const TRACKER_SCHEMA = {
-  type: 'object',
-  required: ['id', 'jobId', 'status', 'appliedAt', 'notes', 'updatedAt'],
-  properties: {
-    id: { type: 'string', format: 'uuid' },
-    jobId: { type: 'string', format: 'uuid' },
-    status: { type: 'string', enum: ['to_apply', 'applied', 'interviewing'] },
-    appliedAt: { type: 'string', format: 'date-time', nullable: true },
-    notes: { type: 'string', nullable: true },
-    updatedAt: { type: 'string', format: 'date-time' },
   },
 };
 
@@ -218,26 +229,65 @@ const JOB_QUERY_PARAMS = [
     schema: { type: 'string' },
   },
   {
-    name: 'statuses',
-    in: 'query',
-    description:
-      "Comma-separated application statuses. 'to_apply' includes jobs that have no tracker row yet (implicit default). Example: `statuses=to_apply,applied`.",
-    required: false,
-    schema: { type: 'string', example: 'to_apply,applied' },
-  },
-  {
     name: 'sources',
     in: 'query',
-    description: 'Comma-separated source filter. Example: `sources=greenhouse,lever`.',
+    description: 'Comma-separated source filter. Example: `sources=usajobs,greenhouse`.',
     required: false,
     schema: { type: 'string' },
   },
   {
     name: 'workModes',
     in: 'query',
-    description: 'Comma-separated work-mode filter. Example: `workModes=remote,hybrid`.',
+    description: 'Comma-separated work-mode filter. Example: `workModes=onsite,hybrid`.',
     required: false,
     schema: { type: 'string' },
+  },
+  {
+    name: 'seniorities',
+    in: 'query',
+    description:
+      'Career-stage filter — comma-separated seniority bands. Allowed: intern,entry,mid,senior,staff,manager,director (the harvest only stores intern/entry/mid/null). Example: `seniorities=entry,intern`.',
+    required: false,
+    schema: { type: 'string', example: 'entry,intern' },
+  },
+  {
+    name: 'eligible',
+    in: 'query',
+    description:
+      "Location-eligibility gate over the STORED bucket: `true` = in-target only (in-radius WA on-site/hybrid, or explicit-US remote); `false` = only ineligible rows. Combine with `includeUnknownEligibility=true` to also surface ambiguous rows for review.",
+    required: false,
+    schema: { type: 'boolean' },
+  },
+  {
+    name: 'includeUnknownEligibility',
+    in: 'query',
+    description:
+      'Only meaningful with `eligible=true`. Adds unknown-eligibility rows (bare Remote / bare WA) so the agent can review them rather than dropping them on the floor.',
+    required: false,
+    schema: { type: 'boolean' },
+  },
+  {
+    name: 'countries',
+    in: 'query',
+    description: 'Comma-separated ISO-2 country filter. Example: `countries=US`.',
+    required: false,
+    schema: { type: 'string', example: 'US' },
+  },
+  {
+    name: 'newSince',
+    in: 'query',
+    description:
+      'ISO 8601 timestamp — only rows first seen at/after it. Use for incremental syncs: pass the timestamp of your last pull, optionally combined with the ack endpoint.',
+    required: false,
+    schema: { type: 'string', format: 'date-time' },
+  },
+  {
+    name: 'sort',
+    in: 'query',
+    description:
+      "Result ordering. `newest_seen` (default, cursor-paginated) = first-seen desc. `closing_soon` = closesAt soonest-first with nulls last (offset pages). `oldest_posted` = longest-posted first (offset pages).",
+    required: false,
+    schema: { type: 'string', enum: ['newest_seen', 'closing_soon', 'oldest_posted'] },
   },
   {
     name: 'companyScope',
@@ -287,14 +337,14 @@ const JOB_QUERY_PARAMS = [
     name: 'cursor',
     in: 'query',
     description:
-      'Opaque cursor returned in the previous response `nextCursor`. Preferred over `page` for stable iteration.',
+      'Opaque cursor returned in the previous response `nextCursor` (newest_seen sort only). Preferred over `page` for stable iteration.',
     required: false,
     schema: { type: 'string' },
   },
   {
     name: 'page',
     in: 'query',
-    description: '1-based page index. Ignored when `cursor` is also supplied.',
+    description: '1-based page index. Used by the closing_soon/oldest_posted sorts.',
     required: false,
     schema: { type: 'integer', minimum: 1 },
   },
@@ -302,40 +352,9 @@ const JOB_QUERY_PARAMS = [
     name: 'includeDescription',
     in: 'query',
     description:
-      'When true, return descriptionText/descriptionHtml on each job. Defaults to false to keep payloads small.',
+      'When true, return descriptionText on each job. Defaults to false to keep payloads small.',
     required: false,
     schema: { type: 'boolean' },
-  },
-  {
-    name: 'eligible',
-    in: 'query',
-    description:
-      "When true, restrict results to jobs whose country is confirmed eligible (default market: United States). Combine with `includeUnknownEligibility=true` to also surface review-needed rows. Additive over existing filters — does NOT change what's been inserted by the dashboard.",
-    required: false,
-    schema: { type: 'boolean' },
-  },
-  {
-    name: 'includeUnknownEligibility',
-    in: 'query',
-    description:
-      'Only meaningful with `eligible=true`. Adds jobs whose country is unknown (typically remote-without-country) so the agent can review them rather than dropping on the floor.',
-    required: false,
-    schema: { type: 'boolean' },
-  },
-  {
-    name: 'countries',
-    in: 'query',
-    description: 'Comma-separated ISO-2 country filter. Example: `countries=US`.',
-    required: false,
-    schema: { type: 'string', example: 'US,CA' },
-  },
-  {
-    name: 'seniorities',
-    in: 'query',
-    description:
-      'Comma-separated seniority filter. Allowed: intern,entry,mid,senior,staff,manager,director.',
-    required: false,
-    schema: { type: 'string', example: 'senior,staff' },
   },
   {
     name: 'collapseDuplicates',
@@ -351,9 +370,9 @@ export const AGENT_OPENAPI = {
   openapi: '3.0.3',
   info: {
     title: 'Job Hunt Dashboard — Agent API',
-    version: '1.0.0',
+    version: '2.0.0',
     description:
-      'Read-only and tracker-write surface for an external job-application workflow. Authenticated via a server-side `AGENT_API_KEY`. The API never accepts application submission — that step is always human-approved.',
+      'Candidate-pull surface for an external verification workflow: the agent pulls pre-filtered early-career IT leads (Washington State) from the tank, verifies each against its live employer page, and keeps its own records. Aggregator rows are LEADS — employer/ATS-posting URLs are canonical. Authenticated via a server-side `AGENT_API_KEY`. The API never accepts application submission and never stores application statuses.',
   },
   servers: [
     {
@@ -367,7 +386,6 @@ export const AGENT_OPENAPI = {
     },
     schemas: {
       Job: JOB_SCHEMA,
-      ApplicationTracker: TRACKER_SCHEMA,
       JobListResponse: {
         type: 'object',
         required: ['jobs', 'total', 'nextCursor'],
@@ -381,29 +399,16 @@ export const AGENT_OPENAPI = {
             type: 'string',
             nullable: true,
             description:
-              'Pass back as `cursor` for the next page, or null when the end is reached.',
+              'Pass back as `cursor` for the next page (newest_seen sort), or null when the end is reached / the sort uses offset pages.',
           },
         },
       },
-      UpdateTrackerRequest: {
+      AckResponse: {
         type: 'object',
-        required: ['status'],
+        required: ['acknowledgedAt'],
         properties: {
-          status: { type: 'string', enum: ['to_apply', 'applied', 'interviewing'] },
-          appliedAt: {
-            type: 'string',
-            format: 'date-time',
-            nullable: true,
-            description:
-              'ISO timestamp. Ignored for status=to_apply; defaults to now() when omitted otherwise.',
-          },
-          notes: { type: 'string', nullable: true },
+          acknowledgedAt: { type: 'string', format: 'date-time' },
         },
-      },
-      AgentTrackerResponse: {
-        type: 'object',
-        required: ['tracker'],
-        properties: { tracker: { $ref: '#/components/schemas/ApplicationTracker' } },
       },
       HealthResponse: {
         type: 'object',
@@ -422,10 +427,6 @@ export const AGENT_OPENAPI = {
       },
       NotFound: {
         description: 'Job not found.',
-        ...ERROR_RESPONSE,
-      },
-      BadRequest: {
-        description: 'Malformed request body (e.g. invalid tracker status).',
         ...ERROR_RESPONSE,
       },
     },
@@ -450,7 +451,7 @@ export const AGENT_OPENAPI = {
     '/openapi.json': {
       get: {
         summary: 'OpenAPI document',
-        description: 'Returns this document (also available checked-in at openapi/agent.yaml).',
+        description: 'Returns this document (also checked in at openapi/agent.json).',
         responses: {
           '200': {
             description: 'OpenAPI 3.0 JSON document.',
@@ -463,9 +464,9 @@ export const AGENT_OPENAPI = {
     },
     '/jobs': {
       get: {
-        summary: 'Search jobs',
+        summary: 'Search jobs (candidate pull)',
         description:
-          'Cursor- or page-paginated search across the dashboard job set. To find every job currently marked `to_apply` (including untouched ones), pass `statuses=to_apply`. With `includeDescription=true` the response bodies carry descriptionText/descriptionHtml.',
+          'Cursor-paginated (newest_seen) or page-paginated (closing_soon / oldest_posted) search across the harvested tank. Typical pulls: `eligible=true&seniorities=entry,intern&newSince=<last pull>` for fresh in-target leads; `sort=closing_soon` for postings closest to expiration.',
         parameters: JOB_QUERY_PARAMS,
         responses: {
           '200': {
@@ -485,7 +486,7 @@ export const AGENT_OPENAPI = {
       get: {
         summary: 'Get one job',
         description:
-          'Returns the full normalised job record including description fields and tracker data. 404 for an unknown id.',
+          'Returns the full normalised job record including descriptionText. 404 for an unknown id.',
         parameters: [
           {
             name: 'id',
@@ -513,11 +514,11 @@ export const AGENT_OPENAPI = {
         },
       },
     },
-    '/jobs/{id}/tracker': {
+    '/jobs/{id}/ack': {
       post: {
-        summary: 'Update application-tracker status',
+        summary: 'Mark job reviewed by agent',
         description:
-          'Upsert the tracker row for a job. Returns the updated record. Does NOT submit any application externally — submission always stays human-approved.',
+          'Stamps `acknowledgedAt` so `newSince`-based incremental pulls stay meaningful. This is the ONLY write-back the tank accepts — no application statuses, no submissions.',
         parameters: [
           {
             name: 'id',
@@ -526,24 +527,15 @@ export const AGENT_OPENAPI = {
             schema: { type: 'string', format: 'uuid' },
           },
         ],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': {
-              schema: { $ref: '#/components/schemas/UpdateTrackerRequest' },
-            },
-          },
-        },
         responses: {
           '200': {
-            description: 'Updated tracker.',
+            description: 'Ack stamp.',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/AgentTrackerResponse' },
+                schema: { $ref: '#/components/schemas/AckResponse' },
               },
             },
           },
-          '400': { $ref: '#/components/responses/BadRequest' },
           '401': { $ref: '#/components/responses/Unauthorized' },
           '404': { $ref: '#/components/responses/NotFound' },
           '503': { $ref: '#/components/responses/Forbidden' },
@@ -556,11 +548,11 @@ export const AGENT_OPENAPI = {
 /** Short summary returned by GET /api/agent. */
 export const AGENT_API_INFO = {
   name: 'Job Hunt Dashboard — Agent API',
-  version: '1.0.0',
+  version: '2.0.0',
   description:
-    'Authenticated surface for an external job-application workflow. All routes require AGENT_API_KEY. Application submission is intentionally not exposed.',
+    'Candidate-pull surface for an external verification workflow (early-career IT roles, Washington State). All routes require AGENT_API_KEY. The tank never applies to jobs and never records application statuses — the only write is the ack stamp.',
   openapiUrl: '/api/agent/openapi.json',
-  endpoints: ['GET /api/agent/jobs', 'GET /api/agent/jobs/:id', 'POST /api/agent/jobs/:id/tracker'],
+  endpoints: ['GET /api/agent/jobs', 'GET /api/agent/jobs/:id', 'POST /api/agent/jobs/:id/ack'],
   auth: {
     schemes: ['Authorization: Bearer <AGENT_API_KEY>', 'X-Agent-Key: <AGENT_API_KEY>'],
     note: 'AGENT_API_KEY is server-only and never bundled into client JavaScript.',

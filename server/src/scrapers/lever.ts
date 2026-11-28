@@ -89,12 +89,11 @@ export async function scrapeLever(
           postedAt: p.createdAt ? new Date(p.createdAt) : null,
           tags: [p.categories?.team, p.categories?.department].filter(Boolean) as string[],
           // Lever provides a plain-text description (`descriptionPlain`); some
-          // legacy postings also ship an HTML `description`. We keep the HTML
-          // only when `descriptionPlain` is absent — plain text is preferred
-          // for display and search.
+          // legacy postings only ship an HTML `description`, which we strip
+          // to text (raw HTML is no longer stored — descriptionHtml was
+          // dropped 2026-11).
           descriptionText:
             (p.descriptionPlain?.trim() || null) ?? (stripLeverHtml(p.description) || null),
-          descriptionHtml: p.description?.trim() ? p.description.trim() : null,
           applyUrl: p.applyUrl ?? null,
           requisitionId: p.id != null ? String(p.id) : null,
           country: detectCountry(p.categories?.location),

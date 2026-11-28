@@ -1,11 +1,9 @@
 import type {
   AcknowledgeResponse,
+  DashboardPanelsResponse,
   DashboardSettings,
-  JobFilters,
-  JobListResponse,
   ScanResult,
   StatsResponse,
-  UpdateTrackerRequest,
 } from '@jobhunt/shared';
 
 /** Thin fetch wrapper that throws on non-2xx. */
@@ -22,31 +20,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
-function toQuery(filters: JobFilters): string {
-  const params = new URLSearchParams();
-  if (filters.search) params.set('search', filters.search);
-  if (filters.sources?.length) params.set('sources', filters.sources.join(','));
-  if (filters.workModes?.length) params.set('workModes', filters.workModes.join(','));
-  if (filters.postedWithinDays) params.set('postedWithinDays', String(filters.postedWithinDays));
-  if (filters.companyScope) params.set('companyScope', filters.companyScope);
-  if (filters.visibility) params.set('visibility', filters.visibility);
-  if (filters.page) params.set('page', String(filters.page));
-  if (filters.pageSize) params.set('pageSize', String(filters.pageSize));
-  const qs = params.toString();
-  return qs ? `?${qs}` : '';
-}
-
 export const api = {
-  listJobs: (filters: JobFilters = {}) => request<JobListResponse>(`/api/jobs${toQuery(filters)}`),
+  getPanels: () => request<DashboardPanelsResponse>('/api/panels'),
   getStats: () => request<StatsResponse>('/api/jobs/stats'),
   acknowledge: () => request<AcknowledgeResponse>('/api/jobs/acknowledge', { method: 'POST' }),
-  updateTracker: (jobId: string, body: UpdateTrackerRequest) =>
-    request<void>(`/api/jobs/${jobId}/tracker`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  hideJob: (jobId: string) => request<void>(`/api/jobs/${jobId}/hide`, { method: 'POST' }),
-  unhideJob: (jobId: string) => request<void>(`/api/jobs/${jobId}/hide`, { method: 'DELETE' }),
   getSettings: () => request<DashboardSettings>('/api/settings'),
   saveSettings: (body: DashboardSettings) =>
     request<DashboardSettings>('/api/settings', {

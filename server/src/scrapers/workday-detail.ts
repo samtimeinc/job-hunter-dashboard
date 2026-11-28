@@ -38,10 +38,12 @@ export interface WorkdayJsonLd {
 export interface ParsedWorkdayDetail {
   /** Cleaned plain-text description. */
   description: string | null;
-  /** Raw HTML of the description (when the page carried one). */
-  descriptionHtml: string | null;
   /** ISO date string from the JSON-LD `datePosted`. */
   datePosted: string | null;
+  /** ISO date string from the JSON-LD `validThrough` — schema.org's
+   *  "posting valid until" field, i.e. a real closing date when the tenant
+   *  populates it (many don't; null is normal). */
+  closesAt: string | null;
   /** Normalised country name from JSON-LD `jobLocation.address.addressCountry`. */
   country: string | null;
   /** Locality string (e.g. "USA - Remote"). */
@@ -120,19 +122,14 @@ export function parseWorkdayDetailHtml(html: string): ParsedWorkdayDetail {
   const locality = ld.jobLocation?.address?.addressLocality ?? null;
   const datePosted = ld.datePosted ?? null;
   const requisitionId = ld.identifier?.value ?? null;
-
-  // descriptionHtml: the JSON-LD block carries the description as plain text
-  // by spec, but some tenants inline HTML markup inside it. We preserve the
-  // raw payload as descriptionHtml ONLY when it actually contains HTML
-  // markup — otherwise null (preserves the contract that the field is only
-  // set for HTML payloads).
-  const rawDescription = (ld.description ?? '').trim();
-  const descriptionHtml = containsHtml(rawDescription) ? rawDescription : null;
+  // validThrough — schema.org's "posting valid until". Null for most
+  // tenants; never fabricated.
+  const closesAt = ld.validThrough?.trim() ? ld.validThrough.trim() : null;
 
   return {
     description,
-    descriptionHtml,
     datePosted,
+    closesAt,
     country,
     locality,
     requisitionId,
@@ -174,19 +171,11 @@ function cleanDescription(raw: string | null): string | null {
   return text || null;
 }
 
-/** Detect whether a (cleaned) description contains leftover HTML markup that
- *  would make descriptionHtml worth populating. Conservative: only treat
- *  common block tags as markup signals. */
-function containsHtml(text: string | null): boolean {
-  if (!text) return false;
-  return /<\/?(p|div|ul|ol|li|h[1-6]|br|strong|em|b|i)\b/i.test(text);
-}
-
 function emptyDetail(): ParsedWorkdayDetail {
   return {
     description: null,
-    descriptionHtml: null,
     datePosted: null,
+    closesAt: null,
     country: null,
     locality: null,
     requisitionId: null,

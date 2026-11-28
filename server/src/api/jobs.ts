@@ -1,24 +1,10 @@
 import { Router } from 'express';
-import type {
-  ApplicationStatus,
-  CompanyScope,
-  JobFilters,
-  JobSource,
-  Visibility,
-  WorkMode,
-} from '@jobhunt/shared';
+import type { CompanyScope, JobFilters, JobSource, Visibility, WorkMode } from '@jobhunt/shared';
 import { acknowledgeAll, hideJob, listJobs, unhideJob } from '../db/queries/jobs.js';
-import { upsertTracker } from '../db/queries/trackers.js';
 import { getStats } from '../db/queries/stats.js';
-import { asyncHandler, HttpError } from './middleware.js';
+import { asyncHandler } from './middleware.js';
 
 export const jobsRouter = Router();
-
-const VALID_STATUSES: ReadonlySet<ApplicationStatus> = new Set([
-  'to_apply',
-  'applied',
-  'interviewing',
-]);
 
 /** GET /api/jobs — list jobs with optional filters (query string). */
 jobsRouter.get(
@@ -27,7 +13,6 @@ jobsRouter.get(
     const filters: JobFilters = {
       search: typeof req.query.search === 'string' ? req.query.search : undefined,
       sources: parseArray(req.query.sources) as JobSource[] | undefined,
-      statuses: parseStatuses(req.query.statuses),
       workModes: parseArray(req.query.workModes) as WorkMode[] | undefined,
       postedWithinDays: parseNumber(req.query.postedWithinDays),
       companyScope: parseCompanyScope(req.query.companyScope),
@@ -40,7 +25,7 @@ jobsRouter.get(
   }),
 );
 
-/** POST /api/jobs/acknowledge — clear the new badge. */
+/** POST /api/jobs/acknowledge — clear the new badge (mark everything seen). */
 jobsRouter.post(
   '/acknowledge',
   asyncHandler(async (_req, res) => {
@@ -62,19 +47,6 @@ jobsRouter.delete(
   '/:id/hide',
   asyncHandler(async (req, res) => {
     await unhideJob(req.params.id ?? '');
-    res.status(204).end();
-  }),
-);
-
-/** POST /api/jobs/:id/tracker — upsert tracker for a job. */
-jobsRouter.post(
-  '/:id/tracker',
-  asyncHandler(async (req, res) => {
-    const { status, appliedAt, notes } = req.body ?? {};
-    if (!['to_apply', 'applied', 'interviewing'].includes(status)) {
-      throw new HttpError(400, 'Invalid status');
-    }
-    await upsertTracker(req.params.id ?? '', { status, appliedAt, notes });
     res.status(204).end();
   }),
 );
@@ -111,15 +83,4 @@ function parseCompanyScope(value: unknown): CompanyScope | undefined {
 function parseVisibility(value: unknown): Visibility | undefined {
   if (value === 'active' || value === 'hidden') return value;
   return undefined;
-}
-
-/** Parse comma-separated application statuses, e.g. "to_apply,applied".
- *  Invalid tokens are dropped so an unknown value doesn't 500 the route. */
-function parseStatuses(value: unknown): ApplicationStatus[] | undefined {
-  const list = parseArray(value);
-  if (!list?.length) return undefined;
-  const filtered = list.filter((s): s is ApplicationStatus =>
-    VALID_STATUSES.has(s as ApplicationStatus),
-  );
-  return filtered.length ? filtered : undefined;
 }

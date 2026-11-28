@@ -1,20 +1,13 @@
 import { Router } from 'express';
-import type {
-  AgentTrackerResponse,
-  ApplicationStatus,
-  UpdateTrackerRequest,
-} from '@jobhunt/shared';
 import { getAgentJob, listAgentJobs, parseAgentFilters } from '../db/queries/agent.js';
-import { upsertTracker } from '../db/queries/trackers.js';
+import { acknowledgeJob } from '../db/queries/jobs.js';
 import { AGENT_OPENAPI, AGENT_API_INFO } from './agent-openapi.js';
 import { asyncHandler, HttpError, requireAgentApiKey } from './middleware.js';
 
 export const agentRouter = Router();
 
 /** Every route under /api/agent requires the AGENT_API_KEY — including the
- *  OpenAPI document, so the schema is not leaked to anonymous callers. The one
- *  exception is /openapi.json itself serving the doc to authenticated agents
- *  who already hold the key. */
+ *  OpenAPI document, so the schema is not leaked to anonymous callers. */
 agentRouter.use(requireAgentApiKey);
 
 /** GET /api/agent/openapi.json — machine-readable API description. */
@@ -29,8 +22,10 @@ agentRouter.get('/', (_req, res) => {
 
 /** GET /api/agent/jobs — authenticated, cursor-paginated job search.
  *
- *  Reuses the same query layer the dashboard uses. Supports the full filter
- *  set plus `includeDescription=true` to opt into description bodies. */
+ *  Candidate pulls for the external verification workflow. Filters:
+ *  search, sources, workModes, seniorities (career stage), countries,
+ *  eligible (+ includeUnknownEligibility), newSince, sort=closing_soon,
+ *  includeDescription, collapseDuplicates. */
 agentRouter.get(
   '/jobs',
   asyncHandler(async (req, res) => {
@@ -42,7 +37,7 @@ agentRouter.get(
 
 /** GET /api/agent/jobs/:id — fetch one complete job record.
  *
- *  Always includes description fields and the tracker row. 404 when unknown. */
+ *  Always includes descriptionText. 404 when unknown. */
 agentRouter.get(
   '/jobs/:id',
   asyncHandler(async (req, res) => {
@@ -52,30 +47,19 @@ agentRouter.get(
   }),
 );
 
-/** POST /api/agent/jobs/:id/tracker — update application-tracker status.
+/** POST /api/agent/jobs/:id/ack — mark a job as reviewed by the agent.
  *
- *  Mirrors the dashboard tracker endpoint but returns the updated record
- *  instead of 204 (so an agent can confirm the write). */
+ *  The ONLY write-back this tank allows (besides hide/unhide): stamping
+ *  `acknowledgedAt` so `newSince`-style incremental pulls ("new since my
+ *  last visit/pull") stay meaningful. This app NEVER applies to jobs and
+ *  NEVER records application statuses. */
 agentRouter.post(
-  '/jobs/:id/tracker',
+  '/jobs/:id/ack',
   asyncHandler(async (req, res) => {
-    const body = (req.body ?? {}) as Partial<UpdateTrackerRequest>;
-    const status = body.status as ApplicationStatus | undefined;
-    if (status !== 'to_apply' && status !== 'applied' && status !== 'interviewing') {
-      throw new HttpError(400, 'Invalid status');
-    }
     const jobId = req.params.id ?? '';
-    // Verify the job exists first so we can return a precise 404 rather than
-    // creating a dangling tracker for an unknown id.
     const existing = await getAgentJob(jobId);
     if (!existing) throw new HttpError(404, 'Job not found');
-
-    const tracker = await upsertTracker(jobId, {
-      status,
-      appliedAt: body.appliedAt ?? null,
-      notes: body.notes ?? null,
-    });
-    const payload: AgentTrackerResponse = { tracker };
+    const payload = await acknowledgeJob(jobId);
     res.json(payload);
   }),
 );

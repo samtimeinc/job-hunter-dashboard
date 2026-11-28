@@ -37,6 +37,11 @@ export interface RawJob {
   salaryCurrency?: string | null;
   salaryPeriod?: 'year' | 'hour' | null;
   postedAt?: Date | null;
+  /** Optional: when the posting stops accepting applications. Only set when
+   *  the source genuinely publishes a closing date (USAJOBS
+   *  ApplicationCloseDate, Workday JSON-LD validThrough, NeoGov/UWHires
+   *  when those adapters land). Never fabricated. */
+  closesAt?: Date | null;
   tags?: string[];
   /** Optional: direct application URL from source (e.g., iCIMS apply_url) */
   applyUrl?: string | null;
@@ -44,10 +49,9 @@ export interface RawJob {
   companyDomain?: string | null;
   /** Optional: plain-text description as provided/normalised by the source.
    *  Must only be set when the source genuinely returns description text —
-   *  never fabricate. */
+   *  never fabricate. (The old descriptionHtml field was dropped 2026-11 —
+   *  it doubled storage for no consumer value.) */
   descriptionText?: string | null;
-  /** Optional: original HTML description (Greenhouse `content`, Adzuna HTML). */
-  descriptionHtml?: string | null;
   /** Optional: normalised ISO-2 country code derived from the location
    *  string ("US"/"CA"/"IN"/…). Null when no confident signal is present.
    *  Populated by the scraper when the source exposes a structured country

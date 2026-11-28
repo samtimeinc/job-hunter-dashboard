@@ -1,93 +1,29 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { ApplicationStatus, Job } from '@jobhunt/shared';
+import { useCallback, useState } from 'react';
 import { api } from './api/client.js';
-import { FilterBar, type FilterState } from './components/FilterBar.js';
-import { JobTable } from './components/JobTable.js';
+import { JobCard } from './components/JobCard.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { StatsHeader } from './components/StatsHeader.js';
-import { useJobs } from './hooks/useJobs.js';
+import { usePanels } from './hooks/usePanels.js';
 import { useStats } from './hooks/useStats.js';
 
+const PANEL_SIZE = 4;
+
 export default function App() {
-  const [filters, setFiltersRaw] = useState<FilterState>({
-    search: '',
-    sources: [],
-    workModes: [],
-    companyScope: 'all',
-    visibility: 'active',
-    postedWithinDays: undefined,
-  });
-  const [page, setPage] = useState(1);
-  const PAGE_SIZE = 50;
-  const setFilters = useCallback((next: FilterState) => {
-    setFiltersRaw(next);
-    setPage(1); // any filter change resets to the first page
-  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
-  /** Optimistic status overrides keyed by jobId so the UI updates instantly. */
-  const [statusOverrides, setStatusOverrides] = useState<Record<string, ApplicationStatus>>({});
-  /** Job IDs whose view membership changed after a hide/unhide click — removed
-   *  locally so the row disappears immediately while the request is in flight. */
-  const [hiddenOptimisticIds, setHiddenOptimisticIds] = useState<Set<string>>(new Set());
 
   const { stats, loading: statsLoading, refresh: refreshStats } = useStats();
-  const {
-    data,
-    loading,
-    error,
-    refresh: refreshJobs,
-  } = useJobs({
-    search: filters.search || undefined,
-    sources: filters.sources.length ? filters.sources : undefined,
-    workModes: filters.workModes.length ? filters.workModes : undefined,
-    postedWithinDays: filters.postedWithinDays,
-    companyScope: filters.companyScope === 'all' ? undefined : filters.companyScope,
-    visibility: filters.visibility,
-    page,
-    pageSize: PAGE_SIZE,
-  });
-
-  const jobsWithOverrides = useMemo<Job[]>(() => {
-    return (data?.jobs ?? [])
-      .map((j) =>
-        statusOverrides[j.id]
-          ? {
-              ...j,
-              tracker: {
-                ...(j.tracker ?? {
-                  id: j.id,
-                  jobId: j.id,
-                  status: statusOverrides[j.id]!,
-                  appliedAt: null,
-                  notes: null,
-                  updatedAt: new Date().toISOString(),
-                }),
-                status: statusOverrides[j.id]!,
-              },
-            }
-          : j,
-      )
-      .filter((j) => !hiddenOptimisticIds.has(j.id));
-  }, [data, statusOverrides, hiddenOptimisticIds]);
-
-  // Clamp page back into range if data shrinks (e.g. after a prune/scan).
-  const totalJobs = data?.total ?? 0;
-  const maxPage = Math.max(1, Math.ceil(totalJobs / PAGE_SIZE));
-  const safePage = Math.min(page, maxPage);
-  useEffect(() => {
-    if (safePage !== page) setPage(safePage);
-  }, [safePage, page]);
+  const { data: panels, loading: panelsLoading, error, refresh: refreshPanels } = usePanels();
 
   const acknowledgeNew = useCallback(async () => {
     try {
       await api.acknowledge();
-      await Promise.all([refreshJobs(), refreshStats()]);
+      await Promise.all([refreshPanels(), refreshStats()]);
     } catch {
       /* surface in next render */
     }
-  }, [refreshJobs, refreshStats]);
+  }, [refreshPanels, refreshStats]);
 
   const triggerScan = useCallback(async () => {
     setScanning(true);
@@ -101,13 +37,13 @@ export default function App() {
         `Fetched ${totalFetched}, added ${totalInserted} new. ` +
           (errorCount ? `${errorCount} source(s) reported errors.` : ''),
       );
-      await Promise.all([refreshJobs(), refreshStats()]);
+      await Promise.all([refreshPanels(), refreshStats()]);
     } catch (err) {
       setScanMessage(`Scan failed: ${(err as Error).message}`);
     } finally {
       setScanning(false);
     }
-  }, [refreshJobs, refreshStats]);
+  }, [refreshPanels, refreshStats]);
 
   return (
     <div className="min-h-screen">
@@ -115,9 +51,7 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-4">
           <div>
             <h1 className="text-xl font-bold tracking-tight">Job Hunt Dashboard</h1>
-            <p className="text-sm text-slate-500">
-              Early-career IT roles — Washington State
-            </p>
+            <p className="text-sm text-slate-500">Early-career IT roles — Washington State</p>
           </div>
           <div className="flex items-center gap-2">
             <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(true)}>
@@ -149,28 +83,64 @@ export default function App() {
           </div>
         )}
 
-        <FilterBar value={filters} onChange={setFilters} />
+        {error && (
+          <div className="rounded-xl bg-rose-50 px-4 py-2 text-sm text-rose-800 ring-1 ring-rose-200">
+            {error}
+          </div>
+        )}
 
-        <JobTable
-          jobs={jobsWithOverrides}
-          loading={loading}
-          error={error}
-          total={Math.max(0, totalJobs - hiddenOptimisticIds.size)}
-          page={safePage}
-          pageSize={PAGE_SIZE}
-          visibility={filters.visibility}
-          onPageChange={setPage}
-          onStatusOptimistic={(jobId, status) =>
-            setStatusOverrides((prev) => ({ ...prev, [jobId]: status }))
-          }
-          onHideOptimistic={(jobId) =>
-            setHiddenOptimisticIds((prev) => {
-              const next = new Set(prev);
-              next.add(jobId);
-              return next;
-            })
-          }
-        />
+        <div className="grid gap-6 lg:grid-cols-2">
+          {/* Panel 1 — best fits */}
+          <section className="space-y-3">
+            <div className="flex items-baseline justify-between">
+              <h2 className="text-base font-bold tracking-tight">Best fits</h2>
+              <span
+                className="text-xs text-slate-500"
+                title="Mechanical score over the harvest criteria: role-family keywords, seniority band, location eligibility, data quality"
+              >
+                scored on harvest criteria
+              </span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {panelsLoading &&
+                Array.from({ length: PANEL_SIZE }).map((_, i) => (
+                  <div key={i} className="h-44 animate-pulse rounded-xl bg-slate-200" />
+                ))}
+              {!panelsLoading &&
+                (panels?.bestFits.length ? (
+                  panels.bestFits.map((j) => <JobCard key={j.id} job={j} showFitScore />)
+                ) : (
+                  <div className="rounded-xl bg-white p-6 text-sm text-slate-500 ring-1 ring-slate-200 sm:col-span-2">
+                    No harvested roles yet — run a scan.
+                  </div>
+                ))}
+            </div>
+          </section>
+
+          {/* Panel 2 — closing soon */}
+          <section className="space-y-3">
+            <div className="flex items-baseline justify-between">
+              <h2 className="text-base font-bold tracking-tight">Closing soon</h2>
+              <span className="text-xs text-slate-500" title="Rows without a published closing date are honestly labelled 'longest posted' — never shown as expiring">
+                closest to expiration first
+              </span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {panelsLoading &&
+                Array.from({ length: PANEL_SIZE }).map((_, i) => (
+                  <div key={i} className="h-44 animate-pulse rounded-xl bg-slate-200" />
+                ))}
+              {!panelsLoading &&
+                (panels?.closingSoon.length ? (
+                  panels.closingSoon.map((j) => <JobCard key={j.id} job={j} />)
+                ) : (
+                  <div className="rounded-xl bg-white p-6 text-sm text-slate-500 ring-1 ring-slate-200 sm:col-span-2">
+                    Nothing harvested yet — run a scan.
+                  </div>
+                ))}
+            </div>
+          </section>
+        </div>
       </main>
 
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
