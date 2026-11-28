@@ -49,10 +49,11 @@ export const jobs = pgTable(
     salaryCurrency: text('salary_currency'),
     salaryPeriod: text('salary_period').$type<'year' | 'hour'>(),
     postedAt: timestamp('posted_at', { withTimezone: true }),
-    // PHASE 1 of the two-phase push: closes_at / location_eligibility are
-    // re-added in the next commit — drizzle-kit 0.23 offers a (declinable,
-    // non-interactive-unfriendly) rename when a column is added and another
-    // dropped in the same diff, and a drop-only diff avoids the prompt.
+    /** When the posting stops accepting applications. Only sources that
+     *  publish closing dates populate this (USAJOBS ApplicationCloseDate
+     *  today; NeoGov/UWHires when those adapters land). Null otherwise —
+     *  never fabricated. */
+    closesAt: timestamp('closes_at', { withTimezone: true }),
     firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
     /** Job still appeared in the most recent scan. False = stale/closed. */
@@ -96,13 +97,17 @@ export const jobs = pgTable(
      *  Indexed so the agent API's possibleDuplicate lookup is a cheap
      *  `WHERE IN (...) GROUP BY` rather than a full scan. */
     duplicateGroupKey: text('duplicate_group_key'),
-    // location_eligibility re-added in phase 2 (two-phase push, see above).
+    /** Stored eligibility bucket from computeLocationEligibility() at insert
+     *  time, so agent filters/sorts are exact SQL instead of per-row JS. */
+    locationEligibility: text('location_eligibility').$type<
+      'eligible' | 'ineligible' | 'unknown'
+    >(),
   },
   (t) => ({
     uniqExternal: unique('jobs_external_unique').on(t.source, t.externalId),
     byDuplicateGroupKey: index('jobs_duplicate_group_key_idx').on(t.duplicateGroupKey),
     byCountry: index('jobs_country_idx').on(t.country),
-    // byClosesAt index re-added in phase 2 (two-phase push, see above).
+    byClosesAt: index('jobs_closes_at_idx').on(t.closesAt),
   }),
 );
 
