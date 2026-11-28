@@ -23,7 +23,7 @@ Tailwind + PostgreSQL (Neon) via Drizzle ORM**.
 npm install              # all three workspaces
 npm run dev              # server (:3001) + client (:5173) together
 npm run typecheck        # typecheck shared / server / client
-npm test -w server       # vitest suite (~214 tests)
+npm test -w server       # vitest suite (133 tests)
 npm run build            # emit server/dist + client/dist
 npm run scan             # one-off job scan, writes to Neon
 npm run prune:locations  # delete DB rows failing today's location filter
