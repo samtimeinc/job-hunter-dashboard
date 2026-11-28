@@ -81,7 +81,10 @@ export async function scrapeUsaJobs(keywords: string[]): Promise<ScraperResult> 
     for (const item of data.SearchResult?.SearchResultItems ?? []) {
       const desc = item.MatchedObjectDescriptor;
       if (!desc) continue;
-      const id = desc.PositionID ?? item.MatchedObjectId;
+      // Coerce defensively — PositionID/MatchedObjectId occasionally arrive
+      // as a JSON number depending on the agency record, and downstream code
+      // (dedupe key, DB text column) requires a string.
+      const id = String(desc.PositionID ?? item.MatchedObjectId ?? '');
       if (!id || seen.has(id)) continue;
       seen.add(id);
 

@@ -116,6 +116,28 @@ describe('computeDuplicateGroupKey', () => {
     expect(seattle).not.toBe(ny);
   });
 
+  it('survives a numeric requisitionId (prod regression: scan fatally threw on one)', () => {
+    // Live source payloads occasionally ship the id as a JSON number even
+    // though the declared contract says string. This used to throw
+    // `TypeError: ... .trim is not a function` inside the scan's persist
+    // phase, killing the whole run (Actions failures 2026-10-08..10).
+    const numeric = computeDuplicateGroupKey({
+      company: 'Acme',
+      title: 'IT Support Technician',
+      location: 'Seattle, WA',
+      country: 'US',
+      requisitionId: 12345 as unknown as string,
+    });
+    const stringForm = computeDuplicateGroupKey({
+      company: 'Acme',
+      title: 'IT Support Technician',
+      location: 'Seattle, WA',
+      country: 'US',
+      requisitionId: '12345',
+    });
+    expect(numeric).toBe(stringForm);
+  });
+
   it('is deterministic (same inputs → same key)', () => {
     const input = {
       company: 'Quantiphi',

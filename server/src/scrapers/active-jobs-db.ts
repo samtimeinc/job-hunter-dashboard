@@ -176,7 +176,7 @@ export async function scrapeActiveJobsDb(keywords: string[]): Promise<ScraperRes
           : null;
       return {
         source,
-        externalId: r.id ?? r.url ?? '',
+        externalId: r.id != null ? String(r.id) : r.url ?? '',
         company: r.organization ?? 'Unknown',
         title: r.title ?? 'Untitled',
         url: r.url ?? '',
@@ -204,7 +204,9 @@ export async function scrapeActiveJobsDb(keywords: string[]): Promise<ScraperRes
         // of ATS-sourced rows.
         companyDomain: r.domain_derived ?? null,
         // Provider row id is the canonical requisition id for this source.
-        requisitionId: r.id ?? null,
+        // String()-coerced: the API occasionally ships the id as a JSON
+        // number, which crashed computeDuplicateGroupKey (.trim) in prod.
+        requisitionId: r.id != null ? String(r.id) : null,
         // locations_derived is "City, State, Country" — detectCountry picks
         // up the trailing country reliably.
         country: detectCountry(locText),

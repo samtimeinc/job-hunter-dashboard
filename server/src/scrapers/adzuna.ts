@@ -199,7 +199,7 @@ export async function scrapeAdzuna(
         seen.add(r.id);
         jobs.push({
           source,
-          externalId: r.id,
+          externalId: String(r.id),
           company: r.company?.display_name ?? 'Unknown',
           title: r.title ?? 'Untitled',
           // CRITICAL: Adzuna's `url` and `redirect_url` are tracker links
@@ -248,7 +248,7 @@ export async function scrapeAdzuna(
           // we know the country up front even when the free-text location
           // doesn't restate it.
           country: detectCountry(r.location?.display_name) ?? 'US',
-          requisitionId: r.id ?? null,
+          requisitionId: r.id != null ? String(r.id) : null,
           seniority: detectSeniority(r.title),
         });
       }

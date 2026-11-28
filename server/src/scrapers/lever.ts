@@ -79,7 +79,7 @@ export async function scrapeLever(
         const workMode: WorkMode = p.workplaceType ?? detectWorkMode(p.categories?.location);
         return {
           source,
-          externalId: p.id,
+          externalId: String(p.id),
           company: companyName,
           companySlug,
           title: p.text ?? 'Untitled',
@@ -96,7 +96,7 @@ export async function scrapeLever(
             (p.descriptionPlain?.trim() || null) ?? (stripLeverHtml(p.description) || null),
           descriptionHtml: p.description?.trim() ? p.description.trim() : null,
           applyUrl: p.applyUrl ?? null,
-          requisitionId: p.id ?? null,
+          requisitionId: p.id != null ? String(p.id) : null,
           country: detectCountry(p.categories?.location),
           seniority: detectSeniority(p.text),
         };

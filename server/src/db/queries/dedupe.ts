@@ -99,7 +99,13 @@ export function computeDuplicateGroupKey(input: {
   // Prepend the requisition id when present — it's the strictest identity so
   // we honour "different requisitions never collapse" even when their human-
   // readable title+location happen to match exactly.
-  const req = (input.requisitionId ?? '').trim();
+  // Coerce defensively: source JSON occasionally ships a numeric id where the
+  // declared contract says string (caused intermittent scan failures — the
+  // raw `.trim()` below threw on a bare number).
+  const req =
+    input.requisitionId == null || typeof input.requisitionId === 'string'
+      ? input.requisitionId?.trim() ?? ''
+      : String(input.requisitionId).trim();
   const seed = req ? `req:${req}|${company}|${title}` : `${company}|${title}`;
   const key = `${seed}|${location}`;
   // Stable hash so the key has a fixed bounded length and no encoding

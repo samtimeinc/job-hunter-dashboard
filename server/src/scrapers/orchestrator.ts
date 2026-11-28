@@ -128,6 +128,8 @@ export async function runScan(): Promise<ScanResult[]> {
   // (this was the main reason /api/cron timed out with a 504 on Vercel).
   const insertedBySource = new Map<string, number>();
   const rejectedByLocation = new Map<string, number>();
+  /** Persist-phase failures per source (one bad chunk must not abort the scan). */
+  const persistErrors: { source: string; message: string }[] = [];
   try {
     const toPersist: { source: string; job: RawJob }[] = [];
     for (const result of results) {
@@ -172,37 +174,48 @@ export async function runScan(): Promise<ScanResult[]> {
     }
 
     for (const [source, jobs] of bySource) {
-      const { inserted } = await upsertJobs(
-        jobs.map((job) => ({
-          externalId: job.externalId,
-          source: job.source,
-          company: job.company,
-          companySlug: job.companySlug ?? null,
-          title: job.title,
-          url: job.url,
-          location: job.location ?? null,
-          workMode: job.workMode,
-          salaryMin: job.salaryMin ?? null,
-          salaryMax: job.salaryMax ?? null,
-          salaryCurrency: job.salaryCurrency ?? null,
-          salaryPeriod: job.salaryPeriod ?? null,
-          postedAt: job.postedAt ?? null,
-          tags: job.tags ?? [],
-          isTargetCompany: isTargetCompany(job.company),
-          // Pass through the detail fields so they persist alongside the
-          // existing salary/location/source data. Sources that don't expose
-          // them leave these as null cleanly.
-          descriptionText: job.descriptionText ?? null,
-          descriptionHtml: job.descriptionHtml ?? null,
-          applyUrl: job.applyUrl ?? null,
-          companyDomain: job.companyDomain ?? null,
-          country: job.country ?? null,
-          requisitionId: job.requisitionId ?? null,
-          seniority: job.seniority ?? null,
-          duplicateGroupKey: job.duplicateGroupKey ?? null,
-        })),
-      );
-      insertedBySource.set(source, inserted);
+      try {
+        const { inserted } = await upsertJobs(
+          jobs.map((job) => ({
+            externalId: String(job.externalId),
+            source: job.source,
+            company: job.company,
+            companySlug: job.companySlug ?? null,
+            title: job.title,
+            url: job.url,
+            location: job.location ?? null,
+            workMode: job.workMode,
+            salaryMin: job.salaryMin ?? null,
+            salaryMax: job.salaryMax ?? null,
+            salaryCurrency: job.salaryCurrency ?? null,
+            salaryPeriod: job.salaryPeriod ?? null,
+            postedAt: job.postedAt ?? null,
+            tags: job.tags ?? [],
+            isTargetCompany: isTargetCompany(job.company),
+            // Pass through the detail fields so they persist alongside the
+            // existing salary/location/source data. Sources that don't expose
+            // them leave these as null cleanly. requisitionId is String()-ed
+            // at the chokepoint — live source payloads occasionally ship the
+            // id as a JSON number and the DB column is text.
+            descriptionText: job.descriptionText ?? null,
+            descriptionHtml: job.descriptionHtml ?? null,
+            applyUrl: job.applyUrl ?? null,
+            companyDomain: job.companyDomain ?? null,
+            country: job.country ?? null,
+            requisitionId: job.requisitionId != null ? String(job.requisitionId) : null,
+            seniority: job.seniority ?? null,
+            duplicateGroupKey: job.duplicateGroupKey ?? null,
+          })),
+        );
+        insertedBySource.set(source, inserted);
+      } catch (err) {
+        // Isolate persist failures per source so one malformed chunk can't
+        // abort the whole scan (this bit us in prod: a numeric requisitionId
+        // from one source threw and dropped every source after it).
+        const message = (err as Error).message ?? String(err);
+        console.error(`[scan] persist failed for ${source}: ${message}`);
+        persistErrors.push({ source, message });
+      }
     }
   } finally {
     // Always close the headless browser at the end of the scan so it doesn't
@@ -221,6 +234,8 @@ export async function runScan(): Promise<ScanResult[]> {
         message: `location filter rejected ${rejected} job${rejected === 1 ? '' : 's'} (allowed: ${effectiveLocations.join(', ')})`,
       });
     }
+    const persistError = persistErrors.find((e) => e.source === r.source);
+    if (persistError) errors.push(persistError);
     return {
       startedAt,
       finishedAt,

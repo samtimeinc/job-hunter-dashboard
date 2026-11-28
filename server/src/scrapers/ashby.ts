@@ -64,7 +64,7 @@ export async function scrapeAshby(
         const tags = [p.department, p.team].filter(Boolean) as string[];
         return {
           source,
-          externalId: p.id,
+          externalId: String(p.id),
           company: companyName,
           companySlug: slug,
           title: p.title ?? 'Untitled',
@@ -78,7 +78,7 @@ export async function scrapeAshby(
               ? p.descriptionPlain.trim()
               : null,
           applyUrl: p.applyUrl ?? null,
-          requisitionId: p.id ?? null,
+          requisitionId: p.id != null ? String(p.id) : null,
           country: detectCountry(p.location),
           seniority: detectSeniority(p.title),
         };
