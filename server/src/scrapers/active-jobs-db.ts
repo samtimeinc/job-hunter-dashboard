@@ -45,6 +45,10 @@ interface ActiveJobsDbJob {
   id?: string;
   /** ISO datetime, e.g. "2026-08-08T01:30:25" (no tz — interpreted as UTC). */
   date_posted?: string | null;
+  /** ISO datetime — when the posting stops accepting applications
+   *  (mirrors schema.org validThrough). Populated when the ATS exposes one;
+   *  null otherwise. Never fabricated. */
+  date_valid_through?: string | null;
   title?: string;
   organization?: string;
   /** Company website. Often empty in ATS-sourced rows. */
@@ -146,12 +150,21 @@ export async function scrapeActiveJobsDb(keywords: string[]): Promise<ScraperRes
     url.searchParams.set('title', titleExpr);
     url.searchParams.set('location', '"United States"');
     url.searchParams.set('description_format', 'text');
-    // `time_frame` accepts ONLY: 1h, 24h, 7d, 6m. We use 24h — the BASIC
-    // (free) RapidAPI plan caps at 250 jobs/month, so a wider window blows
-    // the quota in a single scan. 24h keeps each scan to ~5–10 jobs, leaving
-    // headroom for daily runs. Bump to `7d` once on a Pro plan.
+    // Entry/early-career target — the provider's AI-derived experience band
+    // (documented values: "0-2", "2-5", "5-10", "10+"). The orchestrator's
+    // seniority gate still applies downstream; this just stops the scan from
+    // burning quota on mid/senior rows.
+    url.searchParams.set('ai_experience_level', '0-2');
+    // `time_frame` accepts ONLY: 1h, 24h, 7d, 6m. We use 24h — see limit.
     url.searchParams.set('time_frame', '24h');
-    url.searchParams.set('limit', '100');
+    // QUOTA MATH (learned 2026-11-28 the hard way): the BASIC (free) plan
+    // caps at 250 RESULTS/month, and the quota counter counts rows returned,
+    // not requests. The first two IT-retarget scans pulled limit=100 each
+    // (the broad OR query matched 100 fresh rows both times), blowing the
+    // monthly budget in one day → every later request 429s until reset.
+    // 8/scan × ~30 scans ≈ 240/month — just under the cap. Bump only with a
+    // paid plan (and divide the new cap by 30 before touching `limit`).
+    url.searchParams.set('limit', '8');
     url.searchParams.set('offset', '0');
 
     const data = await fetchJson<ActiveJobsDbResponse>(url.toString(), {
@@ -192,6 +205,9 @@ export async function scrapeActiveJobsDb(keywords: string[]): Promise<ScraperRes
         // real Date — falls back to null if not, so we never hand an Invalid
         // Date to Drizzle (which throws RangeError on toISOString).
         postedAt: parsePostedAt(r.date_posted),
+        // Real closing date when the ATS published one (same defensive
+        // parsing as postedAt) — feeds the honest "closing soon" panel.
+        closesAt: parsePostedAt(r.date_valid_through),
         // We request `description_format=text` so the API returns a pre-stripped
         // plain-text body (no HTML to preserve).
         descriptionText: desc,
