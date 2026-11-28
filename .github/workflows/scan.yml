@@ -17,7 +17,6 @@
 #   DATABASE_URL  — Neon connection string (same value as Vercel's env var).
 #   ADZUNA_APP_ID, ADZUNA_API_KEY — Adzuna API credentials.
 #   RAPIDAPI_KEY               — Active Jobs DB (and any other RapidAPI provider).
-#   THEMUSE_API_KEY            — The Muse API key.
 #   USAJOBS_API_KEY            — USAJOBS API key.
 #   (SCRAPERS THAT LACK A KEY SKIP CLEANLY — only DATABASE_URL is required.)
 #
@@ -66,6 +65,5 @@ jobs:
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_API_KEY: ${{ secrets.ADZUNA_API_KEY }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
-          THEMUSE_API_KEY: ${{ secrets.THEMUSE_API_KEY }}
           USAJOBS_API_KEY: ${{ secrets.USAJOBS_API_KEY }}
         run: npm run scan

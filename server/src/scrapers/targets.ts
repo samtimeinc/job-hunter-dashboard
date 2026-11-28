@@ -1,6 +1,11 @@
 /**
  * Target companies and how to fetch their jobs.
  *
+ * 2026-11 RETARGET: the dashboard now harvests early-career IT-support roles
+ * in Washington State. This list is the WA-employer watchlist — hospitals,
+ * universities, state/local government, credit unions, aerospace, and large
+ * regional employers with real IT organisations.
+ *
  * ┌──────────────────────────────────────────────────────────────────────┐
  * │ HOW TO ADD A COMPANY                                                 │
  * ├──────────────────────────────────────────────────────────────────────┤
@@ -9,6 +14,9 @@
  * │     • "jobs.lever.co/<slug>"            → lever                       │
  * │     • "jobs.ashbyhq.com/<slug>"         → ashby                       │
  * │     • "<co>.wd1.myworkdayjobs.com/..."  → workday (auth-walled)      │
+ * │     • governmentjobs.com/<agency>       → neogov adapter (todo)      │
+ * │     • "<co>.icims.com/..."              → icims adapter (todo)        │
+ * │     • uwhires.admin.washington.edu      → uwhires adapter (todo)     │
  * │     • custom-built portal (no JSON)     → playwright adapter (see 2) │
  * │                                                                       │
  * │ 2. Append an entry to TARGET_COMPANIES below using one of the        │
@@ -24,20 +32,30 @@
  * └──────────────────────────────────────────────────────────────────────┘
  *
  * Companies without a `career` entry get the ★ Watchlist badge in the UI
- * when an aggregator (Adzuna / Active Jobs DB / Remotive) returns a matching role
- * by name — see `isTargetCompany()` at the bottom.
+ * when an aggregator (Adzuna / Active Jobs DB / Remotive) returns a matching
+ * role by name — see `isTargetCompany()` at the bottom. The location filter
+ * still applies to every row, so a badge-matched posting outside the
+ * Tukwila radius never enters the tank.
+ *
+ * NOTE on matchNames: matching is a case-insensitive SUBSTRING test against
+ * scraped company names — prefer specific phrases over short tokens
+ * ("rei" would match "freight"; "providence" alone would match
+ * Providence RI employers).
  */
 
 export interface TargetCompany {
   name: string;
   /** Substrings matched case-insensitively against scraped company names.
-   *  Include plausible variants: 'notion labs' + 'notion', 'aws' + 'amazon'. */
+   *  Include plausible variants: 'uw medicine' + 'university of washington'. */
   matchNames: string[];
   career?:
     | { type: 'greenhouse'; slug: string }
     | { type: 'lever'; slug: string }
     | { type: 'ashby'; slug: string }
     | { type: 'workday'; host: string; tenant: string; site: string }
+    | { type: 'neogov'; agency: string }
+    | { type: 'icims'; tenant: string }
+    | { type: 'uwhires' }
     /** In-house portal scraped via a headless browser. */
     | { type: 'playwright'; adapter: PlaywrightAdapter };
 }
@@ -48,300 +66,165 @@ export interface TargetCompany {
  * server/src/scrapers/playwright/<name>.ts.
  */
 export type PlaywrightAdapter =
-  // ✅ Verified working (live DOM confirmed 2026-07-28)
+  // ✅ Verified working (live DOM confirmed 2026-07-28) — retargeted to
+  // IT-support reqs via the settings-store keywords (no code change needed).
   | 'amazon'
   // 🚧 Implemented but DOM selector unverified — adapters return [] gracefully.
   // To enable: verify the adapter against the live site, then move the slug
   // above and add a `career` entry to TARGET_COMPANIES using it.
+  // (Per agents.md: do NOT re-enable without re-deriving live DOM selectors.)
   | 'starbucks'
   | 'microsoft'
   | 'google';
 
 export const TARGET_COMPANIES: TargetCompany[] = [
   // ═══════════════════════════════════════════════════════════════════════
-  // AI Research & Foundations
+  // Direct-scrape targets
   // ═══════════════════════════════════════════════════════════════════════
-  { name: 'OpenAI', matchNames: ['openai', 'open ai'], career: { type: 'ashby', slug: 'openai' } },
-  {
-    name: 'Anthropic',
-    matchNames: ['anthropic'],
-    career: { type: 'greenhouse', slug: 'anthropic' },
-  },
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // Developer tools / infra
-  // ═══════════════════════════════════════════════════════════════════════
-  { name: 'Vercel', matchNames: ['vercel'], career: { type: 'ashby', slug: 'vercel' } },
-  { name: 'Linear', matchNames: ['linear'], career: { type: 'ashby', slug: 'linear' } },
-  {
-    name: 'Notion',
-    matchNames: ['notion labs', 'notion'],
-    career: { type: 'ashby', slug: 'notion' },
-  },
-  // Verified live 2026-08-04 against boards-api.greenhouse.io/v1/boards/cloudflare (290 roles).
-  {
-    name: 'Cloudflare',
-    matchNames: ['cloudflare'],
-    career: { type: 'greenhouse', slug: 'cloudflare' },
-  },
-  // Verified live 2026-08-04 against api.ashbyhq.com/posting-api/job-board/ramp (120 roles).
-  {
-    name: 'Ramp',
-    matchNames: ['ramp', 'ramp business corporation'],
-    career: { type: 'ashby', slug: 'ramp' },
-  },
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // Productivity / collaboration
-  // ═══════════════════════════════════════════════════════════════════════
-  { name: 'Airtable', matchNames: ['airtable'], career: { type: 'greenhouse', slug: 'airtable' } },
-  { name: 'Figma', matchNames: ['figma'], career: { type: 'greenhouse', slug: 'figma' } },
-  { name: 'Discord', matchNames: ['discord'], career: { type: 'greenhouse', slug: 'discord' } },
-  {
-    name: 'Smartsheet',
-    matchNames: ['smartsheet'],
-    career: { type: 'greenhouse', slug: 'smartsheet' },
-  },
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // Payments / fintech
-  // ═══════════════════════════════════════════════════════════════════════
-  { name: 'Stripe', matchNames: ['stripe'], career: { type: 'greenhouse', slug: 'stripe' } },
-  {
-    name: 'Robinhood',
-    matchNames: ['robinhood'],
-    career: { type: 'greenhouse', slug: 'robinhood' },
-  },
-  // Verified live 2026-08-04 against boards-api.greenhouse.io/v1/boards/coinbase (163 roles).
-  { name: 'Coinbase', matchNames: ['coinbase'], career: { type: 'greenhouse', slug: 'coinbase' } },
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // Observability / data
-  // ═══════════════════════════════════════════════════════════════════════
-  { name: 'Datadog', matchNames: ['datadog'], career: { type: 'greenhouse', slug: 'datadog' } },
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // Gaming / creative platforms
-  // ═════════════════════════════════════════════════════════════════════════
-  // Verified live 2026-08-04 against boards-api.greenhouse.io/v1/boards/roblox (220 roles).
-  { name: 'Roblox', matchNames: ['roblox'], career: { type: 'greenhouse', slug: 'roblox' } },
-
-  // ═════════════════════════════════════════════════════════════════════════
-  // Reading / content
-  // ═════════════════════════════════════════════════════════════════════════
-  { name: 'Scribd', matchNames: ['scribd'], career: { type: 'ashby', slug: 'ScribdInc' } },
-
-  // ═════════════════════════════════════════════════════════════════════════
-  // Discovery / inspiration
-  // ═════════════════════════════════════════════════════════════════════════
-  // Verified live 2026-08-04 against boards-api.greenhouse.io/v1/boards/pinterest (226 roles).
-  {
-    name: 'Pinterest',
-    matchNames: ['pinterest'],
-    career: { type: 'greenhouse', slug: 'pinterest' },
-  },
-  // Verified live 2026-08-04 against boards-api.greenhouse.io/v1/boards/reddit (186 roles).
-  {
-    name: 'Reddit',
-    matchNames: ['reddit', 'reddit inc'],
-    career: { type: 'greenhouse', slug: 'reddit' },
-  },
-
-  // ═════════════════════════════════════════════════════════════════════════
-  // Travel / marketplace
-  // ═════════════════════════════════════════════════════════════════════════
-  // Verified live 2026-08-04 against boards-api.greenhouse.io/v1/boards/airbnb (189 roles).
-  { name: 'Airbnb', matchNames: ['airbnb'], career: { type: 'greenhouse', slug: 'airbnb' } },
-  // Verified live 2026-08-04 against boards-api.greenhouse.io/v1/boards/lyft (169 roles).
-  { name: 'Lyft', matchNames: ['lyft'], career: { type: 'greenhouse', slug: 'lyft' } },
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // Lever boards (legacy startups that didn't migrate to Ashby/Greenhouse)
-  // Verified live 2026-08-02 against api.lever.co/v0/postings/<slug>
-  // ═══════════════════════════════════════════════════════════════════════
-  {
-    name: 'Getty Images',
-    matchNames: ['getty images', 'gettyimages'],
-    career: { type: 'lever', slug: 'gettyimages' },
-  },
-  { name: 'Relay', matchNames: ['relay', 'relaypro'], career: { type: 'lever', slug: 'relay' } },
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // Workday tenants (enterprise + consulting). All 8 endpoints below were
-  // verified live 2026-08-02 by POSTing to /wday/cxs/<tenant>/<site>/jobs
-  // with searchText "React" and confirming >= 4 postings came back.
-  // ═══════════════════════════════════════════════════════════════════════
-  {
-    name: 'Concentrix',
-    matchNames: ['concentrix'],
-    career: {
-      type: 'workday',
-      host: 'https://cnx.wd1.myworkdayjobs.com',
-      tenant: 'cnx',
-      site: 'external_global',
-    },
-  },
-  {
-    name: 'Amgen',
-    matchNames: ['amgen'],
-    career: {
-      type: 'workday',
-      host: 'https://amgen.wd1.myworkdayjobs.com',
-      tenant: 'amgen',
-      site: 'Careers',
-    },
-  },
-  {
-    name: 'BigCommerce',
-    matchNames: ['bigcommerce', 'big commerce'],
-    career: {
-      type: 'workday',
-      host: 'https://bigcommerce.wd12.myworkdayjobs.com',
-      tenant: 'bigcommerce',
-      site: 'Commerce',
-    },
-  },
-  {
-    name: 'Quantiphi',
-    matchNames: ['quantiphi'],
-    career: {
-      type: 'workday',
-      host: 'https://quantiphi.wd1.myworkdayjobs.com',
-      tenant: 'quantiphi',
-      site: 'Careers_at_Quantiphi',
-    },
-  },
-  {
-    name: 'BMO',
-    matchNames: ['bmo', 'bank of montreal'],
-    career: {
-      type: 'workday',
-      host: 'https://bmo.wd3.myworkdayjobs.com',
-      tenant: 'bmo',
-      site: 'External',
-    },
-  },
-  {
-    name: 'RELX',
-    matchNames: ['relx'],
-    career: {
-      type: 'workday',
-      host: 'https://relx.wd3.myworkdayjobs.com',
-      tenant: 'relx',
-      site: 'relx',
-    },
-  },
-  {
-    name: 'MillerKnoll',
-    matchNames: ['millerknoll', 'miller knoll'],
-    career: {
-      type: 'workday',
-      host: 'https://millerknoll.wd1.myworkdayjobs.com',
-      tenant: 'millerknoll',
-      site: 'MillerKnoll',
-    },
-  },
-  {
-    name: 'Prudential',
-    matchNames: ['prudential', 'pgim'],
-    career: {
-      type: 'workday',
-      host: 'https://pru.wd5.myworkdayjobs.com',
-      tenant: 'pru',
-      site: 'Careers',
-    },
-  },
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // In-house career portals (scraped via Playwright, no JSON API)
-  // ═══════════════════════════════════════════════════════════════════════
-  // Only entries whose adapter has been verified live belong here. To add a
-  // new adapter: implement it in server/src/scrapers/playwright/<name>.ts
-  // and prove it returns real jobs via a debug script before flipping it on.
+  // Amazon.jobs is a custom in-house portal — the verified Playwright
+  // adapter searches it with the settings-store keywords, so the retarget
+  // to IT-support reqs happens via config, not code.
   {
     name: 'Amazon',
     matchNames: ['amazon', 'aws', 'amazon web services'],
     career: { type: 'playwright', adapter: 'amazon' },
   },
+  // NeoGov (governmentjobs.com) hosts most WA local-government postings
+  // (City of Seattle, King County, …). Adapter pending (todo) — until it
+  // lands, NeoGov rows surface via the aggregators + badge match.
+  // TEMPLATE: { name: 'City of Seattle', matchNames: ['city of seattle'], career: { type: 'neogov', agency: 'seattle' } },
 
   // ═══════════════════════════════════════════════════════════════════════
-  // Badge-only (matched against Adzuna / Active Jobs DB / Remotive results by name)
+  // Badge-only — healthcare systems (huge IT + helpdesk orgs)
   // ═══════════════════════════════════════════════════════════════════════
-  // No `career` entry → these companies aren't scraped directly, but any job
-  // surfaced by an aggregator whose company-name contains a matchName gets
-  // the ★ Watchlist badge + the "Target companies" filter toggle.
-  //
-  // For these three we attempted Playwright adapters (see playwright/
-  // microsoft.ts, starbucks.ts, google.ts) but the live DOM selectors
-  // couldn't be verified — they returned 0 with a console warning rather than
-  // crashing. If you reverse-engineer any of them in the future, add a
-  // `career` entry pointing at the right PlaywrightAdapter slug.
+  {
+    name: 'UW Medicine',
+    matchNames: ['uw medicine', 'university of washington medical'],
+  },
+  {
+    name: 'University of Washington',
+    matchNames: ['university of washington', 'uw bothell', 'uw tacoma'],
+  },
+  { name: 'Seattle Children\'s', matchNames: ['seattle children'] },
+  {
+    name: 'Providence Swedish',
+    matchNames: [
+      'providence swedish',
+      'providence health',
+      'swedish medical center',
+      'swedish health',
+    ],
+  },
+  { name: 'MultiCare', matchNames: ['multicare'] },
+  {
+    name: 'Virginia Mason Franciscan Health',
+    matchNames: ['virginia mason', 'chi franciscan', 'commonspirit'],
+  },
+  { name: 'Overlake Medical Center', matchNames: ['overlake medical'] },
+  { name: 'EvergreenHealth', matchNames: ['evergreenhealth', 'evergreen health'] },
+  { name: 'Kaiser Permanente Washington', matchNames: ['kaiser permanente'] },
+  { name: 'Fred Hutchinson Cancer Center', matchNames: ['fred hutch', 'fred hutchinson'] },
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // Badge-only — universities & colleges
+  // ═══════════════════════════════════════════════════════════════════════
+  { name: 'Washington State University', matchNames: ['washington state university'] },
+  { name: 'Seattle University', matchNames: ['seattle university'] },
+  { name: 'Seattle Pacific University', matchNames: ['seattle pacific'] },
+  { name: 'Bellevue College', matchNames: ['bellevue college'] },
+  { name: 'Edmonds College', matchNames: ['edmonds college', 'edmonds community college'] },
+  { name: 'Green River College', matchNames: ['green river college'] },
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // Badge-only — state & local government (federal flows through USAJOBS)
+  // ═══════════════════════════════════════════════════════════════════════
+  { name: 'State of Washington', matchNames: ['state of washington', 'washington state'] },
+  { name: 'City of Seattle', matchNames: ['city of seattle'] },
+  { name: 'King County', matchNames: ['king county'] },
+  { name: 'Snohomish County', matchNames: ['snohomish county'] },
+  { name: 'Pierce County', matchNames: ['pierce county'] },
+  { name: 'City of Bellevue', matchNames: ['city of bellevue'] },
+  { name: 'City of Tacoma', matchNames: ['city of tacoma'] },
+  { name: 'City of Everett', matchNames: ['city of everett'] },
+  { name: 'Sound Transit', matchNames: ['sound transit'] },
+  { name: 'Pierce Transit', matchNames: ['pierce transit'] },
+  { name: 'Port of Seattle', matchNames: ['port of seattle'] },
+  { name: 'Port of Tacoma / NW Seaport', matchNames: ['port of tacoma', 'nw seaport'] },
+  {
+    name: 'WA Administrative Office of the Courts',
+    matchNames: ['administrative office of the courts'],
+  },
+  { name: 'Seattle Public Schools', matchNames: ['seattle public schools'] },
+  { name: 'Tacoma Public Schools', matchNames: ['tacoma public schools'] },
+  {
+    name: 'Lake Washington School District',
+    matchNames: ['lake washington school district'],
+  },
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // Badge-only — credit unions & regional banks
+  // ═══════════════════════════════════════════════════════════════════════
+  { name: 'BECU', matchNames: ['becu'] }, // HQ in Tukwila
+  { name: 'Sound Credit Union', matchNames: ['sound credit union'] },
+  { name: 'First Tech Federal Credit Union', matchNames: ['first tech federal'] },
+  { name: 'WaFd Bank', matchNames: ['wafd', 'washington federal'] },
+  { name: 'Columbia Banking System', matchNames: ['columbia banking'] },
+  { name: 'Heritage Bank NW', matchNames: ['heritage bank'] },
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // Badge-only — aerospace, industrial & large regional employers
+  // ═══════════════════════════════════════════════════════════════════════
+  { name: 'Boeing', matchNames: ['boeing'] },
+  { name: 'Blue Origin', matchNames: ['blue origin'] }, // Kent
+  { name: 'SpaceX', matchNames: ['spacex'] }, // Redmond + Kent facilities
+  { name: 'Alaska Airlines', matchNames: ['alaska airlines', 'alaska air group'] },
+  { name: 'PACCAR', matchNames: ['paccar'] }, // Bellevue
+  { name: 'Weyerhaeuser', matchNames: ['weyerhaeuser'] },
+  { name: 'Costco', matchNames: ['costco'] }, // Issaquah HQ, large IT org
+  { name: 'Nordstrom', matchNames: ['nordstrom'] },
+  { name: 'REI', matchNames: ['rei co-op', 'rei coop', 'recreational equipment'] },
+  { name: 'Expedia Group', matchNames: ['expedia'] },
+  { name: 'Zillow', matchNames: ['zillow'] },
+  { name: 'F5', matchNames: ['f5 networks', 'f5, inc'] },
+  { name: 'Smartsheet', matchNames: ['smartsheet'] }, // Bellevue
+  { name: 'T-Mobile', matchNames: ['t-mobile'] }, // Bellevue campus
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // Badge-only mega-tech (Playwright adapters exist but are DISABLED per
+  // agents.md — never re-enable without re-deriving the live DOM selectors).
+  // ═══════════════════════════════════════════════════════════════════════
   { name: 'Microsoft', matchNames: ['microsoft', 'msft', 'azure'] },
   { name: 'Starbucks', matchNames: ['starbucks', 'sbux'] },
   { name: 'Google', matchNames: ['google', 'alphabet', 'google llc', 'youtube'] },
 
-  // Batch added 2026-08-04 (early-career friendly, React/TS/Node/Next stack).
-  // Each was probed against Greenhouse / Ashby / Lever / Workday before landing
-  // here — none exposed a clean JSON API we can scrape, so they badge-match
-  // against Adzuna / Active Jobs DB / Remotive results by company name instead.
-  //   PAYPAL  — careers.pypl.com is a Q4 Inc portal behind a login wall; the
-  //             legacy paypal.wd3.myworkdayjobs.com tenant returns HTTP 422 on
-  //             every site name (decommissioned). Not publicly scrapable.
-  //   ETSY    — careers.etsy.com runs on SmashFly (CloudFront-hosted SPA); no
-  //             public JSON feed. Would need a Playwright adapter to scrape.
-  //   ADOBE   — careers.adobe.com runs on the Phenom platform; Phenom has a
-  //             JSON endpoint but no scraper adapter exists in this repo yet.
-  //   SHOPIFY — shopify.com/careers is an in-house brochure that deliberately
-  //             de-emphasises individual postings (routes to discipline pages);
-  //             no JSON feed.
-  { name: 'PayPal', matchNames: ['paypal', 'paypal holdings'] },
-  { name: 'Etsy', matchNames: ['etsy'] },
-  { name: 'Adobe', matchNames: ['adobe'] },
-  { name: 'Shopify', matchNames: ['shopify'] },
-
-  // Batch added 2026-08-04. Probed against Greenhouse / Ashby / Lever / Workday
-  // before landing here — no clean JSON API, badge-matches aggregators instead.
-  //   ATLASSIAN — careers live at atlassian.com/company/careers/all-jobs on the
-  //              Beamery platform (signed `flows.beamery.com/atlassian` link).
-  //              The all-jobs page is JS-rendered (no inline JSON, no __NEXT_DATA__,
-  //              no /api/* endpoint reachable without query parameters). Would
-  //              need a Playwright adapter + reverse-engineered XHR to scrape.
-  { name: 'Atlassian', matchNames: ['atlassian'] },
-
-  //   UBER — lives at jobs.uber.com on a Next.js SSR app served behind Cloudflare.
-  //          /api/* returns HTTP 403 (bot-protected), so the only data reachable
-  //          server-side is the 10 jobs embedded in the flight payload of the
-  //          SSR HTML — and `?search=` is ignored by the SSR layer (every query
-  //          returns the same 10 ML/AV-Labs roles). Useful scraping requires
-  //          hitting the SPA's XHR endpoint with a real browser (Playwright),
-  //          which is too brittle/labor-intensive for one extra company.
-  { name: 'Uber', matchNames: ['uber', 'uber technologies'] },
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // DEPRIORITISED — documented so we don't rediscover these issues
-  // ═══════════════════════════════════════════════════════════════════════
-  // PLAID   — custom careers portal at plaid.com/careers/openings/*; no JSON.
-  // SLACK   — fully absorbed into Salesforce; careers live behind auth-walled
-  //           salesforce.wd1.myworkdayjobs.com.
-  // REDFIN  — acquired by Rocket Companies 2023; careers redirect to
-  //           careers.rocket.com (Taleo, no JSON API).
-
   // ═══════════════════════════════════════════════════════════════════════
   // TEMPLATE BLOCKS — uncomment & edit to add a new company
   // ═══════════════════════════════════════════════════════════════════════
-  // TEMPLATE_GREENHOUSE  (most common among mid-sized tech)
+  // TEMPLATE_GREENHOUSE
   // { name: 'Example', matchNames: ['example'], career: { type: 'greenhouse', slug: 'example' } },
   //
-  // TEMPLATE_ASHBY  (AI startups, modern tooling companies)
+  // TEMPLATE_ASHBY
   // { name: 'Example', matchNames: ['example'], career: { type: 'ashby', slug: 'example' } },
   //
-  // TEMPLATE_LEVER  (legacy startups that didn't migrate)
+  // TEMPLATE_LEVER
   // { name: 'Example', matchNames: ['example'], career: { type: 'lever', slug: 'example' } },
   //
-  // TEMPLATE_PLAYWRIGHT  (new in-house portal — see "HOW TO ADD A COMPANY" at the top)
+  // TEMPLATE_WORKDAY
+  // { name: 'Example', matchNames: ['example'], career: { type: 'workday', host: 'https://example.wd1.myworkdayjobs.com', tenant: 'example', site: 'Careers' } },
+  //
+  // TEMPLATE_NEOGOV (WA local government — governmentjobs.com)
+  // { name: 'Example', matchNames: ['example'], career: { type: 'neogov', agency: 'example' } },
+  //
+  // TEMPLATE_ICIMS
+  // { name: 'Example', matchNames: ['example'], career: { type: 'icims', tenant: 'example' } },
+  //
+  // TEMPLATE_UWHIRES (University of Washington staff portal)
+  // { name: 'UW', matchNames: ['university of washington'], career: { type: 'uwhires' } },
+  //
+  // TEMPLATE_PLAYWRIGHT (in-house portal — see "HOW TO ADD A COMPANY" at top)
   // { name: 'Example', matchNames: ['example'], career: { type: 'playwright', adapter: 'examplename' } },
   //
-  // TEMPLATE_BADGE_ONLY  (no direct scrape, matches against aggregators by name)
+  // TEMPLATE_BADGE_ONLY (no direct scrape, matches against aggregators by name)
   // { name: 'Example', matchNames: ['example'] },
 ];
 

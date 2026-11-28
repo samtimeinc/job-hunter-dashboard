@@ -65,59 +65,72 @@ export async function scrapeUsaJobs(keywords: string[]): Promise<ScraperResult> 
   }
 
   try {
-    const query = encodeURIComponent(keywords.join(' '));
-    const url = `${API_BASE}?Keyword=${query}&ResultsPerPage=50`;
-    const data = await fetchJson<UsaJobsResponse>(url, {
-      headers: {
-        'Authorization-Key': config.keys.usajobsApiKey,
-        Host: 'data.usajobs.gov',
-        'User-Agent': 'jobhunt-dashboard@github.com',
-        Accept: 'application/json',
-      },
-    });
+    // USAJOBS ANDs space-separated keywords — one combined query of the
+    // whole keyword list matches nothing (verified 2026-11-28: the SWE-era
+    // joined query returned 0 results with HTTP 200). Query each keyword
+    // separately in parallel and merge by id; each request failing cleanly
+    // contributes 0 rows.
+    const headers = {
+      'Authorization-Key': config.keys.usajobsApiKey,
+      Host: 'data.usajobs.gov',
+      'User-Agent': 'jobhunt-dashboard@github.com',
+      Accept: 'application/json',
+    };
+    const perKeyword = await Promise.all(
+      keywords.slice(0, 15).map((kw) =>
+        fetchJson<UsaJobsResponse>(
+          `${API_BASE}?Keyword=${encodeURIComponent(kw)}&ResultsPerPage=50`,
+          { headers },
+        ).catch(() => null),
+      ),
+    );
 
     const seen = new Set<string>();
     const jobs: RawJob[] = [];
-    for (const item of data.SearchResult?.SearchResultItems ?? []) {
-      const desc = item.MatchedObjectDescriptor;
-      if (!desc) continue;
-      // Coerce defensively — PositionID/MatchedObjectId occasionally arrive
-      // as a JSON number depending on the agency record, and downstream code
-      // (dedupe key, DB text column) requires a string.
-      const id = String(desc.PositionID ?? item.MatchedObjectId ?? '');
-      if (!id || seen.has(id)) continue;
-      seen.add(id);
+    for (const data of perKeyword) {
+      for (const item of data?.SearchResult?.SearchResultItems ?? []) {
+        const desc = item.MatchedObjectDescriptor;
+        if (!desc) continue;
+        // Coerce defensively — PositionID/MatchedObjectId occasionally arrive
+        // as a JSON number depending on the agency record, and downstream code
+        // (dedupe key, DB text column) requires a string.
+        const id = String(desc.PositionID ?? item.MatchedObjectId ?? '');
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
 
-      const detailHtml = desc.UserArea?.Details ?? '';
-      const detailText = stripTags(detailHtml);
+        const detailHtml = desc.UserArea?.Details ?? '';
+        const detailText = stripTags(detailHtml);
 
-      // Federal job listings include job-category tags (e.g. "Information
-      // Technology Management", "2210 series") — these are genuinely useful
-      // for relevance and distinct from the generic aggregator tags.
-      const categories = (desc.JobCategory ?? []).map((c) => c.Name).filter(Boolean) as string[];
+        // Federal job listings include job-category tags (e.g. "Information
+        // Technology Management", "2210 series") — these are genuinely useful
+        // for relevance and distinct from the generic aggregator tags.
+        const categories = (desc.JobCategory ?? [])
+          .map((c) => c.Name)
+          .filter(Boolean) as string[];
 
-      jobs.push({
-        source,
-        externalId: id,
-        company: desc.OrganizationName ?? 'US Federal Government',
-        title: desc.PositionTitle ?? 'Untitled',
-        url: desc.PositionURI ?? `https://www.usajobs.gov/job/${id}`,
-        location: desc.PositionLocationDisplay ?? null,
-        // Federal jobs are mostly onsite (cleared facilities), but some
-        // have telework/remote eligibility that USAJOBS signals via
-        // PositionSchedule. Fall back to detectWorkMode.
-        workMode: detectWorkMode(detailText),
-        postedAt: desc.PublicationStartDate ? new Date(desc.PublicationStartDate) : null,
-        tags: categories.slice(0, 12),
-        descriptionText: detailText || null,
-        descriptionHtml: detailHtml || null,
-        applyUrl: desc.PositionURI ?? null,
-        requisitionId: id,
-        // USAJOBS is queried without a country filter, but every fed posting
-        // is intrinsically a US position; country is always 'US'.
-        country: 'US',
-        seniority: detectSeniority(desc.PositionTitle),
-      });
+        jobs.push({
+          source,
+          externalId: id,
+          company: desc.OrganizationName ?? 'US Federal Government',
+          title: desc.PositionTitle ?? 'Untitled',
+          url: desc.PositionURI ?? `https://www.usajobs.gov/job/${id}`,
+          location: desc.PositionLocationDisplay ?? null,
+          // Federal jobs are mostly onsite (cleared facilities), but some
+          // have telework/remote eligibility that USAJOBS signals via
+          // PositionSchedule. Fall back to detectWorkMode.
+          workMode: detectWorkMode(detailText),
+          postedAt: desc.PublicationStartDate ? new Date(desc.PublicationStartDate) : null,
+          tags: categories.slice(0, 12),
+          descriptionText: detailText || null,
+          descriptionHtml: detailHtml || null,
+          applyUrl: desc.PositionURI ?? null,
+          requisitionId: id,
+          // USAJOBS is queried without a country filter, but every fed posting
+          // is intrinsically a US position; country is always 'US'.
+          country: 'US',
+          seniority: detectSeniority(desc.PositionTitle),
+        });
+      }
     }
 
     return { source, jobs };

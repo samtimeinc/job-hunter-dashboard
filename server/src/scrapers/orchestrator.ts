@@ -5,18 +5,47 @@ import { isTargetCompany, TARGET_COMPANIES, type TargetCompany } from './targets
 import { scrapeAdzuna } from './adzuna.js';
 import { scrapeAshby } from './ashby.js';
 import { scrapeGreenhouse } from './greenhouse.js';
-import { scrapeHackerNews } from './hackernews.js';
 import { scrapeActiveJobsDb } from './active-jobs-db.js';
 import { scrapeLever } from './lever.js';
 import { scrapeRemotive } from './remotive.js';
-import { scrapeTheMuse } from './themuse.js';
 import { scrapeUsaJobs } from './usajobs.js';
 import { scrapeWorkday } from './workday.js';
 import { scrapePlaywright } from './playwright/index.js';
 import { closeBrowser } from './playwright/browser.js';
-import { passesLocationFilter, type RawJob, type ScraperResult } from './types.js';
+import {
+  EXCLUDED_SENIORITY,
+  passesLocationFilter,
+  type RawJob,
+  type ScraperResult,
+} from './types.js';
 import { detectCountry, detectSeniority } from './eligibility.js';
 import { computeDuplicateGroupKey } from '../db/queries/dedupe.js';
+
+/** Fallback harvest keywords when the settings store is empty — the
+ *  early-career IT-support role families (2026-11 retarget). The live values
+ *  come from the settings store in Neon, edited via /api/settings. */
+const DEFAULT_KEYWORDS = [
+  'help desk',
+  'service desk',
+  'IT support',
+  'technical support',
+  'desktop support',
+  'support technician',
+  'network technician',
+  'network administrator',
+  'system administrator',
+  'systems administrator',
+  'NOC technician',
+  'IT operations',
+  'IT technician',
+  'cybersecurity analyst',
+  'security analyst',
+];
+
+/** Fallback location scope when the settings store is empty — Washington
+ *  State (on-site/hybrid inside the ~50-mi Tukwila radius) + explicit-US
+ *  remote. See passesLocationFilter for the rule semantics. */
+const DEFAULT_LOCATIONS = ['Washington', 'Remote'];
 
 /**
  * Run every scraper in parallel, persist results, and return a summary.
@@ -35,35 +64,35 @@ export async function runScan(): Promise<ScanResult[]> {
   }
 
   // Effective keywords: settings override; fall back to the project defaults.
-  const effectiveKeywords = keywords.length ? keywords : ['React', 'Node', 'TypeScript'];
-  const effectiveLocations = locations.length ? locations : ['Seattle', 'Remote'];
+  const effectiveKeywords = keywords.length ? keywords : DEFAULT_KEYWORDS;
+  const effectiveLocations = locations.length ? locations : DEFAULT_LOCATIONS;
 
   // --- Aggregator API scrapers (run in parallel — each swallows its own
   // errors, so one slow/aborted source can't stall the others). ---
-  const [remotive, adzuna, activeJobsDb, hackernews, themuse, usajobs] = await Promise.all([
+  // (HackerNews "Who is hiring?" and The Muse were dropped in the 2026-11
+  // retarget: HN is SWE-only by format, and The Muse retired its public
+  // jobs API — every endpoint now sits behind a Cloudflare challenge and
+  // 404s. Both were verified dead/unfit in the 2026-11-28 ops health check.)
+  const [remotive, adzuna, activeJobsDb, usajobs] = await Promise.all([
     scrapeRemotive(effectiveKeywords),
     scrapeAdzuna(effectiveKeywords, effectiveLocations),
     scrapeActiveJobsDb(effectiveKeywords),
-    scrapeHackerNews(effectiveKeywords),
-    scrapeTheMuse(effectiveKeywords),
     scrapeUsaJobs(effectiveKeywords),
   ]);
-  const results: ScraperResult[] = [
-    remotive,
-    adzuna,
-    activeJobsDb,
-    hackernews,
-    themuse,
-    usajobs,
-  ];
+  const results: ScraperResult[] = [remotive, adzuna, activeJobsDb, usajobs];
 
   // --------- Direct career-page fetchers ---------
   // Split into two groups: API-based scrapers run in parallel (fast), while
   // Playwright-based in-house-portal scrapers share ONE browser instance
   // and must run sequentially (each navigation reuses the same Chromium).
   type CompanyWithCareer = TargetCompany & { career: NonNullable<TargetCompany['career']> };
+  // Whitelist the ATS types the generic switch below can scrape. The
+  // neogov/icims/uwhires entries (WA government + UW portals) get dedicated
+  // adapter wiring as those scrapers land — they are NOT fetchable through
+  // this switch.
+  const DIRECT_ATS_TYPES: ReadonlySet<string> = new Set(['greenhouse', 'lever', 'ashby', 'workday']);
   const apiTargets = TARGET_COMPANIES.filter(
-    (c): c is CompanyWithCareer => c.career != null && c.career.type !== 'playwright',
+    (c): c is CompanyWithCareer => c.career != null && DIRECT_ATS_TYPES.has(c.career.type),
   );
   const playwrightTargets = TARGET_COMPANIES.filter(
     (
@@ -89,6 +118,13 @@ export async function runScan(): Promise<ScanResult[]> {
         // playwright handled separately below.
         case 'playwright':
           throw new Error('unreachable');
+        default: {
+          // neogov / icims / uwhires entries — dedicated adapter wiring
+          // hasn't landed yet. Skip cleanly so a future targets.ts entry
+          // can't crash the scan.
+          const source = career.type;
+          return { source, jobs: [], error: `${career.type} adapter not wired yet — skipped` };
+        }
       }
     }),
   );
@@ -128,6 +164,7 @@ export async function runScan(): Promise<ScanResult[]> {
   // (this was the main reason /api/cron timed out with a 504 on Vercel).
   const insertedBySource = new Map<string, number>();
   const rejectedByLocation = new Map<string, number>();
+  const rejectedBySeniority = new Map<string, number>();
   /** Persist-phase failures per source (one bad chunk must not abort the scan). */
   const persistErrors: { source: string; message: string }[] = [];
   try {
@@ -147,6 +184,14 @@ export async function runScan(): Promise<ScanResult[]> {
         }
         if (!job.seniority) {
           job.seniority = detectSeniority(job.title);
+        }
+        // Career-stage gate — the target is entry / early-career IT roles.
+        // Reject senior/lead/principal/staff/architect/manager/director
+        // bands outright (a preferred cert in a non-senior posting is kept —
+        // that lives in the description, not the band).
+        if (job.seniority && EXCLUDED_SENIORITY.has(job.seniority)) {
+          rejectedBySeniority.set(result.source, (rejectedBySeniority.get(result.source) ?? 0) + 1);
+          continue;
         }
         // Stamp the canonical duplicate-group key so it persists at insert
         // time (avoids a per-request recomputation across the whole DB on
@@ -226,12 +271,19 @@ export async function runScan(): Promise<ScanResult[]> {
   const finishedAt = new Date().toISOString();
   return results.map((r) => {
     const rejected = rejectedByLocation.get(r.source) ?? 0;
+    const rejectedSenior = rejectedBySeniority.get(r.source) ?? 0;
     const errors: { source: string; message: string }[] = [];
     if (r.error) errors.push({ source: r.source, message: r.error });
     if (rejected > 0) {
       errors.push({
         source: r.source,
         message: `location filter rejected ${rejected} job${rejected === 1 ? '' : 's'} (allowed: ${effectiveLocations.join(', ')})`,
+      });
+    }
+    if (rejectedSenior > 0) {
+      errors.push({
+        source: r.source,
+        message: `seniority filter rejected ${rejectedSenior} job${rejectedSenior === 1 ? '' : 's'} (target: entry / early career)`,
       });
     }
     const persistError = persistErrors.find((e) => e.source === r.source);

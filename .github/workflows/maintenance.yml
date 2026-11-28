@@ -1,0 +1,66 @@
+# One-shot tank-maintenance tasks that need the repo secrets.
+#
+# Why this exists: this workspace has no local .env — DATABASE_URL and the
+# aggregator keys live only in GitHub Actions secrets. Schema migrations
+# (`db:push` against Neon), settings-store resets, and legacy-row purges
+# therefore have to run on an Actions runner. This is scan/storage ops for
+# the harvesting tank, NOT a deploy workflow (Vercel owns deploys — see
+# agents.md).
+#
+# Every task is an allowlisted entry below; nothing arbitrary is executed.
+
+name: Tank maintenance
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 'Maintenance task to run'
+        required: true
+        type: choice
+        options:
+          - db-push            # apply the Drizzle schema to Neon (npm run db:push)
+          - reset-targeting    # overwrite the Neon settings store with the IT/WA target config
+          - purge-legacy-tank  # delete all legacy (SWE-era) rows from the tank
+          - prune-locations    # delete rows failing today's location filter (npm run prune:locations)
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci
+
+      - name: Run task
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          case "${{ inputs.task }}" in
+            db-push)
+              npm run db:push
+              ;;
+            reset-targeting)
+              npx tsx server/scripts/reset-targeting.ts
+              ;;
+            purge-legacy-tank)
+              npx tsx server/scripts/purge-legacy-tank.ts
+              ;;
+            prune-locations)
+              npm run prune:locations
+              ;;
+            *)
+              echo "Unknown task: ${{ inputs.task }}" && exit 1
+              ;;
+          esac

@@ -23,19 +23,22 @@ export type WorkMode = 'remote' | 'hybrid' | 'onsite' | 'unknown';
 export const workModeEnum = pgEnum('work_mode', ['remote', 'hybrid', 'onsite', 'unknown']);
 
 /** Available sources. Kept as plain text rather than enum so new scrapers
- *  can be added without a migration. */
+ *  can be added without a migration. (hackernews/themuse removed 2026-11
+ *  retarget — historical rows with those sources may still exist in the DB
+ *  until purged; the union type only gates NEW inserts.) */
 export type JobSource =
   | 'remotive'
   | 'adzuna'
   | 'active-jobs-db'
-  | 'hackernews'
-  | 'themuse'
   | 'usajobs'
   | 'greenhouse'
   | 'lever'
   | 'ashby'
   | 'playwright'
-  | 'workday';
+  | 'workday'
+  | 'neogov'
+  | 'icims'
+  | 'uwhires';
 
 export const jobs = pgTable(
   'jobs',

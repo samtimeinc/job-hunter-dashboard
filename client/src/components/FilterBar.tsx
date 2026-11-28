@@ -20,14 +20,15 @@ const SOURCE_OPTIONS: { value: JobSource; label: string }[] = [
   { value: 'remotive', label: 'Remotive' },
   { value: 'adzuna', label: 'Adzuna' },
   { value: 'active-jobs-db', label: 'Active Jobs DB' },
-  { value: 'hackernews', label: 'HN Hiring' },
-  { value: 'themuse', label: 'The Muse' },
   { value: 'usajobs', label: 'USAJOBS' },
   { value: 'greenhouse', label: 'Greenhouse' },
   { value: 'lever', label: 'Lever' },
   { value: 'ashby', label: 'Ashby' },
   { value: 'playwright', label: 'In-house portals' },
   { value: 'workday', label: 'Workday' },
+  { value: 'neogov', label: 'NeoGov' },
+  { value: 'icims', label: 'iCIMS' },
+  { value: 'uwhires', label: 'UWHires' },
 ];
 
 const WORK_MODES: { value: WorkMode; label: string }[] = [

@@ -42,7 +42,7 @@ export const amazonAdapter: PlaywrightAdapter = {
     try {
       const seenJobIds = new Set<string>();
       const collected: RawJob[] = [];
-      const keywordsToQuery = keywords.length ? keywords : ['React'];
+      const keywordsToQuery = keywords.length ? keywords : ['IT support'];
 
       for (const keyword of keywordsToQuery) {
         if (collected.length >= limit) break;
@@ -50,6 +50,9 @@ export const amazonAdapter: PlaywrightAdapter = {
         const url = new URL(AMAZON_BASE);
         url.searchParams.set('base_query', keyword);
         url.searchParams.set('loc_query', '');
+        // Scope to US postings — the location filter rejects everything
+        // else, so save the result budget for in-target rows.
+        url.searchParams.set('country', 'USA');
         url.searchParams.set('job_count', String(limit));
         url.searchParams.set('result_limit', String(limit));
         url.searchParams.set('sort', 'recently_posted');

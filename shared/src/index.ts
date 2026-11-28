@@ -7,14 +7,15 @@ export type JobSource =
   | 'remotive'
   | 'adzuna'
   | 'active-jobs-db'
-  | 'hackernews'
-  | 'themuse'
   | 'usajobs'
   | 'greenhouse'
   | 'lever'
   | 'ashby'
   | 'playwright'
-  | 'workday';
+  | 'workday'
+  | 'neogov'
+  | 'icims'
+  | 'uwhires';
 
 export type WorkMode = 'remote' | 'hybrid' | 'onsite' | 'unknown';
 

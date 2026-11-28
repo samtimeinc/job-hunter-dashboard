@@ -184,7 +184,18 @@ export async function scrapeAdzuna(
         url.searchParams.set('app_id', config.keys.adzunaAppId);
         url.searchParams.set('app_key', config.keys.adzunaApiKey);
         url.searchParams.set('results_per_page', '50');
-        url.searchParams.set('what', keywords.join(' '));
+        // The keyword list expresses ALTERNATIVE search intentions ("help
+        // desk" OR "IT support" OR …). `what_or` (comma-separated) gives the
+        // OR union; a space-joined `what` ANDs the words and starves the
+        // query. Cap at 10 keywords like Active Jobs DB for URL hygiene.
+        url.searchParams.set(
+          'what_or',
+          keywords
+            .map((k) => k.replace(/,/g, '').trim())
+            .filter(Boolean)
+            .slice(0, 10)
+            .join(','),
+        );
         url.searchParams.set('content-type', 'application/json');
         if (loc) url.searchParams.set('where', loc);
         return fetchJson<AdzunaResult>(url.toString());

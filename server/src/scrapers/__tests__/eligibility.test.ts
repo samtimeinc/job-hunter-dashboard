@@ -3,8 +3,13 @@ import {
   detectCountry,
   detectSeniority,
   computeLocationEligibility,
+  isWaRadiusLocation,
+  isWaOutOfRadiusLocation,
+  hasWaStateContext,
+  EXCLUDED_SENIORITY,
   ELIGIBLE_COUNTRIES,
 } from '../eligibility.js';
+import { passesLocationFilter, type RawJob } from '../types.js';
 
 describe('detectCountry', () => {
   it.each([
@@ -73,18 +78,152 @@ describe('computeLocationEligibility', () => {
     expect(computeLocationEligibility(null, 'Remote, Canada', 'remote')).toBe('ineligible');
   });
 
-  it('treats an explicit-but-unknown country code as ineligible (we know it is NOT in the eligible set)', () => {
-    expect(computeLocationEligibility('ZZ', 'Nowhere', 'onsite')).toBe('ineligible');
-  });
-
   it('exposes ELIGIBLE_COUNTRIES including US', () => {
     expect(ELIGIBLE_COUNTRIES.has('US')).toBe(true);
     expect(ELIGIBLE_COUNTRIES.has('CA')).toBe(false);
+  });
+
+  // ── 2026-11 retarget: WA-state / Tukwila-radius rules ──
+  it('keeps in-radius WA on-site roles eligible', () => {
+    expect(computeLocationEligibility('US', 'Tukwila, WA', 'onsite')).toBe('eligible');
+    expect(computeLocationEligibility('US', 'Bellevue, WA', 'hybrid')).toBe('eligible');
+    expect(computeLocationEligibility('US', 'Olympia, WA', 'onsite')).toBe('eligible');
+    expect(computeLocationEligibility(null, 'Renton, Washington, United States', 'onsite')).toBe(
+      'eligible',
+    );
+  });
+
+  it('rejects out-of-radius WA cities including the Tri-Cities', () => {
+    expect(computeLocationEligibility('US', 'Richland, WA', 'onsite')).toBe('ineligible');
+    expect(computeLocationEligibility('US', 'Kennewick, Washington', 'hybrid')).toBe('ineligible');
+    expect(computeLocationEligibility('US', 'Spokane, WA', 'onsite')).toBe('ineligible');
+    expect(computeLocationEligibility('US', 'Vancouver, WA', 'onsite')).toBe('ineligible');
+    expect(computeLocationEligibility('US', 'Bellingham, WA', 'onsite')).toBe('ineligible');
+  });
+
+  it('treats bare Washington/WA state (no city) as unknown for on-site roles', () => {
+    expect(computeLocationEligibility('US', 'Washington, United States', 'onsite')).toBe('unknown');
+    expect(computeLocationEligibility(null, 'WA', 'hybrid')).toBe('unknown');
+  });
+
+  it('never mistakes Washington DC for Washington State', () => {
+    expect(computeLocationEligibility('US', 'Washington, DC', 'onsite')).toBe('ineligible');
+    // DC-region remote — a specific non-WA US location → ineligible.
+    expect(computeLocationEligibility('US', 'Washington DC - Remote', 'remote')).toBe('ineligible');
+  });
+
+  it('rejects specific US locations outside Washington', () => {
+    expect(computeLocationEligibility('US', 'Portland, OR', 'onsite')).toBe('ineligible');
+    expect(computeLocationEligibility('US', 'Austin, TX', 'onsite')).toBe('ineligible');
+    expect(computeLocationEligibility('US', 'Denver, Colorado', 'hybrid')).toBe('ineligible');
+  });
+
+  it('requires explicit US-remote phrasing for remote eligibility', () => {
+    expect(computeLocationEligibility(null, 'Remote', 'remote')).toBe('unknown');
+    expect(computeLocationEligibility(null, 'Remote - United States', 'remote')).toBe('eligible');
+    expect(computeLocationEligibility(null, 'Remote, United States', 'remote')).toBe('eligible');
+    expect(computeLocationEligibility(null, 'USA - Remote', 'remote')).toBe('eligible');
+    expect(computeLocationEligibility(null, 'USA Only', 'remote')).toBe('eligible');
+    expect(computeLocationEligibility(null, 'Anywhere in the US', 'remote')).toBe('unknown');
+  });
+});
+
+describe('WA radius helpers', () => {
+  it('isWaRadiusLocation matches in-radius places', () => {
+    expect(isWaRadiusLocation('Seattle, WA')).toBe(true);
+    expect(isWaRadiusLocation('Tacoma, Washington')).toBe(true);
+    expect(isWaRadiusLocation('Tukwila')).toBe(true);
+    expect(isWaRadiusLocation('King County, WA')).toBe(true);
+    expect(isWaRadiusLocation('Redmond')).toBe(true);
+  });
+
+  it('isWaRadiusLocation gates ambiguous city names behind WA context', () => {
+    expect(isWaRadiusLocation('Auburn, WA')).toBe(true); // Auburn WA
+    expect(isWaRadiusLocation('Auburn, AL')).toBe(false); // Auburn Alabama
+    expect(isWaRadiusLocation('Auburn')).toBe(false); // no WA context
+    expect(isWaRadiusLocation('Arlington, WA')).toBe(true);
+    expect(isWaRadiusLocation('Arlington, VA')).toBe(false);
+    expect(isWaRadiusLocation('Everett, WA')).toBe(true);
+    expect(isWaRadiusLocation('Everett, MA')).toBe(false);
+    expect(isWaRadiusLocation('Des Moines, WA')).toBe(true);
+    expect(isWaRadiusLocation('Des Moines, IA')).toBe(false);
+  });
+
+  it('isWaOutOfRadiusLocation catches the Tri-Cities and other WA cities', () => {
+    expect(isWaOutOfRadiusLocation('Richland, WA')).toBe(true);
+    expect(isWaOutOfRadiusLocation('Kennewick, WA')).toBe(true);
+    expect(isWaOutOfRadiusLocation('Pasco, WA')).toBe(true);
+    expect(isWaOutOfRadiusLocation('Tri-Cities, Washington')).toBe(true);
+    expect(isWaOutOfRadiusLocation('Spokane Valley, WA')).toBe(true);
+    expect(isWaOutOfRadiusLocation('Vancouver, WA')).toBe(true);
+    expect(isWaOutOfRadiusLocation('Yakima, WA')).toBe(true);
+    expect(isWaOutOfRadiusLocation('Seattle, WA')).toBe(false);
+  });
+
+  it('hasWaStateContext detects WA/Washington but not DC', () => {
+    expect(hasWaStateContext('Bellevue, WA')).toBe(true);
+    expect(hasWaStateContext('Washington State')).toBe(true);
+    expect(hasWaStateContext('Washington, DC')).toBe(false);
+    expect(hasWaStateContext('Portland, OR')).toBe(false);
+  });
+});
+
+describe('passesLocationFilter (2026-11 WA semantics)', () => {
+  const makeJob = (location: string | null, workMode: RawJob['workMode'] = 'unknown'): RawJob => ({
+    source: 'adzuna',
+    externalId: 'x',
+    company: 'C',
+    title: 'T',
+    url: 'https://example.com',
+    location,
+    workMode,
+  });
+
+  it('accepts on-site roles inside the Tukwila radius', () => {
+    expect(passesLocationFilter(makeJob('Seattle, WA'), ['Washington', 'Remote'])).toBe(true);
+    expect(passesLocationFilter(makeJob('Tacoma, WA', 'onsite'), ['Washington'])).toBe(true);
+  });
+
+  it('rejects out-of-radius WA on-site roles (Tri-Cities explicitly)', () => {
+    expect(passesLocationFilter(makeJob('Richland, WA'), ['Washington', 'Remote'])).toBe(false);
+    expect(passesLocationFilter(makeJob('Spokane, WA', 'onsite'), ['Washington'])).toBe(false);
+    expect(passesLocationFilter(makeJob('Bellingham, WA'), ['Washington'])).toBe(false);
+  });
+
+  it('rejects bare Washington state and non-WA locations for on-site roles', () => {
+    expect(passesLocationFilter(makeJob('Washington, United States'), ['Washington'])).toBe(false);
+    expect(passesLocationFilter(makeJob('Portland, OR'), ['Washington'])).toBe(false);
+    expect(passesLocationFilter(makeJob('New York, NY'), ['Washington'])).toBe(false);
+    expect(passesLocationFilter(makeJob('Washington, DC'), ['Washington'])).toBe(false);
+  });
+
+  it('rejects non-US remotes but keeps explicit-US and bare remotes', () => {
+    expect(passesLocationFilter(makeJob('Remote, Canada', 'remote'), ['Washington', 'Remote'])).toBe(
+      false,
+    );
+    expect(passesLocationFilter(makeJob('Remote - United States', 'remote'), ['Washington', 'Remote'])).toBe(
+      true,
+    );
+    expect(passesLocationFilter(makeJob('Remote', 'remote'), ['Washington', 'Remote'])).toBe(true);
+  });
+
+  it('prefers the row country over location text for remote rejection', () => {
+    expect(
+      passesLocationFilter(
+        { ...makeJob('Remote', 'remote'), country: 'CA' },
+        ['Washington', 'Remote'],
+      ),
+    ).toBe(false);
+  });
+
+  it('accepts everything when the allowed list is empty', () => {
+    expect(passesLocationFilter(makeJob('Berlin, Germany'), [])).toBe(true);
   });
 });
 
 describe('detectSeniority', () => {
   it.each([
+    // Legacy band ladder still holds…
     ['Senior Software Engineer', 'senior'],
     ['Staff Software Engineer', 'staff'],
     ['Principal Engineer', 'staff'],
@@ -95,16 +234,46 @@ describe('detectSeniority', () => {
     ['Internship - Engineering', 'intern'],
     ['Software Engineer II', 'senior'], // II = senior band per ATS convention
     ['Software Engineer', 'mid'], // no level → default sane bucket for IC
+    // …retarget: IT-support bands (2026-11).
+    ['Help Desk Technician', 'entry'],
+    ['Service Desk Analyst', 'entry'],
+    ['IT Support Specialist', 'entry'],
+    ['Desktop Support Technician', 'entry'],
+    ['Network Technician', 'entry'],
+    ['NOC Technician', 'entry'],
+    ['Cybersecurity Analyst', 'entry'],
+    ['System Administrator', 'entry'],
+    ['IT Support Engineer II', 'senior'], // roman-numeral ladder still wins
+    ['Senior Cybersecurity Analyst', 'senior'],
+    ['Lead IT Support Technician', 'manager'],
+    ['IT Infrastructure Architect', 'senior'],
+    ['Head of IT Operations', 'director'],
+    ['Tier 1 Help Desk', 'entry'],
   ])('classifies %s → %s', (title, expected) => {
     expect(detectSeniority(title)).toBe(expected);
   });
 
-  it('returns null for non-engineering roles with no level signal', () => {
-    expect(detectSeniority('Operations Coordinator')).toBeNull();
+  it('buckets unlevelled IT-adjacent titles into entry by default', () => {
+    expect(detectSeniority('Operations Coordinator')).toBe('entry');
+  });
+
+  it('returns null for titles with no level signal at all', () => {
+    expect(detectSeniority('Server')).toBeNull();
+    expect(detectSeniority('Barista')).toBeNull();
   });
 
   it('returns null for empty input', () => {
     expect(detectSeniority('')).toBeNull();
     expect(detectSeniority(null)).toBeNull();
+  });
+
+  it('exposes the excluded seniority bands for the harvest gate', () => {
+    expect(EXCLUDED_SENIORITY.has('senior')).toBe(true);
+    expect(EXCLUDED_SENIORITY.has('staff')).toBe(true);
+    expect(EXCLUDED_SENIORITY.has('manager')).toBe(true);
+    expect(EXCLUDED_SENIORITY.has('director')).toBe(true);
+    expect(EXCLUDED_SENIORITY.has('entry')).toBe(false);
+    expect(EXCLUDED_SENIORITY.has('intern')).toBe(false);
+    expect(EXCLUDED_SENIORITY.has('mid')).toBe(false);
   });
 });

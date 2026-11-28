@@ -9,7 +9,12 @@ import { fetchJson, type RawJob, type ScraperResult } from './types.js';
 /**
  * Remotive — free remote-jobs API, no key.
  * Docs: https://remotive.com/api-documentation
- * Always remote. We filter by our keywords list.
+ * Always remote. We pull the IT-adjacent categories and filter by our
+ * keywords list (OR semantics, title + tags).
+ *
+ * 2026-11 retarget: IT-support roles land in Remotive's "customer-support"
+ * category (help desk / IT support) and, less often, "devops" (junior
+ * sysadmin / NOC). The old hard-coded "software-dev" category was pure SWE.
  */
 interface RemotiveJob {
   id: number;
@@ -24,17 +29,34 @@ interface RemotiveJob {
   description?: string;
 }
 
+/** Remotive category slugs queried for IT-support candidates. */
+const REMOTIVE_CATEGORIES = ['customer-support', 'devops'] as const;
+
 export async function scrapeRemotive(keywords: string[]): Promise<ScraperResult> {
   const source: JobSource = 'remotive';
   try {
-    const data = await fetchJson<{ jobs: RemotiveJob[] }>(
-      'https://remotive.com/api/remote-jobs?category=software-dev',
+    const responses = await Promise.all(
+      REMOTIVE_CATEGORIES.map((category) =>
+        fetchJson<{ jobs: RemotiveJob[] }>(
+          `https://remotive.com/api/remote-jobs?category=${category}`,
+        ).catch(() => ({ jobs: [] as RemotiveJob[] })),
+      ),
     );
+    // Merge categories, dedupe by id (a job can belong to one category, but
+    // keep the guard cheap in case Remotive cross-lists).
+    const seen = new Set<number>();
+    const all: RemotiveJob[] = [];
+    for (const data of responses) {
+      for (const j of data.jobs ?? []) {
+        if (seen.has(j.id)) continue;
+        seen.add(j.id);
+        all.push(j);
+      }
+    }
     // Search across title AND tags. Remotive tags carry the tech stack
-    // (e.g. ["react","typescript","node"]) — title-only filtering was
-    // rejecting every generic-role posting ("Senior Frontend Engineer"),
-    // which is exactly why Remotive always returned 0 jobs.
-    const filtered = (data.jobs ?? []).filter((j) => {
+    // (e.g. ["helpdesk","zendesk"]) — title-only filtering was rejecting
+    // generic-role postings, which is exactly why Remotive used to return 0.
+    const filtered = all.filter((j) => {
       const haystack = [j.title, ...(j.tags ?? [])].join(' ');
       return matchesAny(haystack, keywords);
     });

@@ -43,9 +43,6 @@ export const config = {
      *  NOTE: same RapidAPI key works for every RapidAPI provider — you just
      *  click "Subscribe" on each API's marketplace page. */
     activeJobsDbRapidApiKey: process.env.RAPIDAPI_KEY ?? '',
-    /** The Muse public API v2 — free tier, email registration at themuse.com.
-     *  Docs: https://www.themuse.com/developers/api/v2 */
-    themuseApiKey: process.env.THEMUSE_API_KEY ?? '',
     /** USAJOBS official federal job search — free tier, email signup at
      *  developer.usajobs.gov. Docs: https://developer.usajobs.gov/API-Reference */
     usajobsApiKey: process.env.USAJOBS_API_KEY ?? '',

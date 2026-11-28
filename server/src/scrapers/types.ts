@@ -3,12 +3,21 @@ import type { JobSource, WorkMode } from '@jobhunt/shared';
 // Import the eligibility helpers for local use (RawJob below references the
 // Seniority type) AND re-export the full set so scrapers can import every
 // helper from './types.js' (matchesAny, detectWorkMode, detectCountry,
-// detectSeniority, computeLocationEligibility).
-import type { Seniority } from './eligibility.js';
+// detectSeniority, computeLocationEligibility, WA radius helpers).
+import {
+  detectCountry,
+  isWaOutOfRadiusLocation,
+  isWaRadiusLocation,
+  type Seniority,
+} from './eligibility.js';
 export {
   detectCountry,
   computeLocationEligibility,
   detectSeniority,
+  isWaRadiusLocation,
+  isWaOutOfRadiusLocation,
+  hasWaStateContext,
+  EXCLUDED_SENIORITY,
 } from './eligibility.js';
 export type { Seniority, LocationEligibility } from './eligibility.js';
 
@@ -107,70 +116,60 @@ export function matchesAny(text: string, needles: string[]): boolean {
 /**
  * Location filter — applied to every RawJob before it's persisted.
  *
- * Accepts a job if its location matches ANY of the allowed tokens OR if it's
- * explicitly marked remote. Designed to be the single source of truth shared
- * by all scrapers (aggregators AND in-house portals), so adding a new source
- * never accidentally leaks out-of-region roles.
+ * Target (2026-11 retarget): early-career IT roles in Washington State.
+ * On-site/hybrid roles must sit within ~50 driving miles of Tukwila, WA;
+ * remote roles are accepted unless they carry a confident non-US signal
+ * (bare "Remote" passes here — the dashboard is the permissive tier; the
+ * agent-facing `computeLocationEligibility` bucket is strict).
  *
- * Token matching rules:
- *  - "Seattle" passes anything mentioning Seattle (case-insensitive substring).
- *  - "Washington" passes anything mentioning Washington OR WA (state code).
- *  - "Remote" passes anything tagged workMode === 'remote' OR whose location
- *    free-text contains "remote".
- *  - Any other token = case-insensitive substring match on location.
+ * Semantics driven by the settings-store `locations` list:
+ *  - token "Remote" enables the remote rule (explicit non-US remote → reject).
+ *  - token "Washington"/"WA" enables the WA on-site rule: the location must
+ *    name a place inside the Tukwila radius (see eligibility.ts lists — the
+ *    single shared source of truth so dashboard filter and agent eligibility
+ *    can't drift). Tri-Cities and other out-of-radius WA cities are rejected.
+ *    Bare "Washington"/"WA" with no city is REJECTED for on-site/hybrid —
+ *    we can't confirm the radius, and we never infer location from an
+ *    employer HQ or a regional label.
+ *  - "Washington, DC" never passes (classic false positive on "washington").
+ *  - Any other token = plain case-insensitive substring match (escape hatch).
  *
- * Jobs with no location AND workMode !== 'remote' are REJECTED — they'd be
- * ambiguous noise (e.g. Greenhouse postings with a blank location).
+ * Jobs with no location AND no remote signal are REJECTED — ambiguous noise.
  */
 export function passesLocationFilter(job: RawJob, allowed: string[]): boolean {
   if (allowed.length === 0) return true; // Filter disabled → accept everything.
 
   const locationText = (job.location ?? '').toLowerCase();
   const isRemote = job.workMode === 'remote' || /\bremote\b/.test(locationText);
+  const tokens = allowed.map((a) => a.toLowerCase());
+  const remoteAllowed = tokens.includes('remote');
+  const waAllowed = tokens.some((t) => t === 'washington' || t === 'wa');
 
-  // Remote is always considered a wildcard match — even when not in the
-  // allowed list, a job explicitly tagged remote is by definition available
-  // to anyone anywhere in the country/region the search targets.
-  const remoteAllowed = allowed.some((a) => a.toLowerCase() === 'remote');
-
-  if (isRemote && remoteAllowed) return true;
-
-  // Otherwise, do substring match for every allowed token. We map common
-  // region/state aliases so e.g. "Seattle" matches "Seattle, WA" AND
-  // "Washington" matches "WA, United States".
-  for (const token of allowed) {
-    const lower = token.toLowerCase();
-    if (lower === 'remote') continue; // handled above
-    if (locationText.includes(lower)) {
-      // Trap: "Washington" matches both Washington state AND Washington DC.
-      // DC is a different region — reject it explicitly.
-      if (lower === 'washington' && /dc|d\.c\.|district of columbia/.test(locationText)) {
-        continue;
-      }
-      return true;
-    }
-    // Alias expansions: Seattle ↔ WA ↔ Washington (state).
-    if (lower === 'seattle') {
-      if (/\b(wa|washington|king county|pierce county|snohomish)\b/.test(locationText)) {
-        // Same DC trap.
-        if (/dc|d\.c\.|district of columbia/.test(locationText)) continue;
-        return true;
-      }
-    }
-    if (lower === 'washington' || lower === 'wa') {
-      if (
-        /\b(seattle|bellevue|redmond|kirkland|spokane|tacoma|olympia|everett|bellingham|renton|bothell|issaquah|vancouver)\b/.test(
-          locationText,
-        )
-      ) {
-        return true;
-      }
-      // "WA" word-boundary match (catches "WA, USA" but not "Wall Street").
-      // Also reject if paired with DC token.
-      if (/\bwa\b/.test(locationText) && !/dc|d\.c\.|district of columbia/.test(locationText)) {
-        return true;
-      }
-    }
+  if (isRemote) {
+    if (!remoteAllowed) return false;
+    // Reject remotes with a confident non-US signal ("Remote - Canada").
+    // The country may not be normalised yet at filter time — fall back to
+    // detection on the raw location string.
+    const country = job.country ?? detectCountry(job.location);
+    if (country && country !== 'US') return false;
+    return true;
   }
+
+  if (!waAllowed) {
+    // No WA token configured — fall back to plain substring semantics so
+    // custom tokens keep working.
+    return tokens.some((t) => t && locationText.includes(t));
+  }
+
+  // WA on-site/hybrid: must name a place inside the ~50-driving-mile
+  // Tukwila radius. Out-of-radius WA places (Tri-Cities, Spokane, Vancouver
+  // WA, …) and DC are rejected first so a location naming both can't slip
+  // through ("King County" + "Spokane" → reject).
+  if (isWaOutOfRadiusLocation(locationText)) return false;
+  if (isWaRadiusLocation(locationText)) return true;
+
+  // Bare "Washington" / "WA" (no city) or an unrecognised location —
+  // can't confirm the radius, reject. Better to miss a role than to fill
+  // the tank with out-of-radius noise.
   return false;
 }

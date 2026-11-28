@@ -116,7 +116,7 @@ export default function App() {
           <div>
             <h1 className="text-xl font-bold tracking-tight">Job Hunt Dashboard</h1>
             <p className="text-sm text-slate-500">
-              React · Node · TypeScript — Seattle &amp; Remote
+              Early-career IT roles — Washington State
             </p>
           </div>
           <div className="flex items-center gap-2">
