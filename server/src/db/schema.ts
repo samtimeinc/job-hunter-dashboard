@@ -21,6 +21,7 @@ export type JobSource =
   | 'remotive'
   | 'adzuna'
   | 'active-jobs-db'
+  | 'jsearch'
   | 'usajobs'
   | 'greenhouse'
   | 'lever'

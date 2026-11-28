@@ -43,6 +43,12 @@ export const config = {
      *  NOTE: same RapidAPI key works for every RapidAPI provider — you just
      *  click "Subscribe" on each API's marketplace page. */
     activeJobsDbRapidApiKey: process.env.RAPIDAPI_KEY ?? '',
+    /** JSearch (OpenWeb Ninja) via RapidAPI — Google-for-Jobs upstream.
+     *  Sanctioned coverage of Indeed/LinkedIn/ZipRecruiter-indexed postings
+     *  incl. staffing agencies. Same RAPIDAPI_KEY; REQUIRES its own free
+     *  Subscribe on the marketplace page or the API returns 403.
+     *  Docs: https://rapidapi.com/openweb-ninja-openweb-ninja-default/api/jsearch */
+    jsearchRapidApiKey: process.env.RAPIDAPI_KEY ?? '',
     /** USAJOBS official federal job search — free tier, email signup at
      *  developer.usajobs.gov. Docs: https://developer.usajobs.gov/API-Reference */
     usajobsApiKey: process.env.USAJOBS_API_KEY ?? '',

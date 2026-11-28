@@ -6,6 +6,7 @@ import { scrapeAdzuna } from './adzuna.js';
 import { scrapeAshby } from './ashby.js';
 import { scrapeGreenhouse } from './greenhouse.js';
 import { scrapeActiveJobsDb } from './active-jobs-db.js';
+import { scrapeJSearch } from './jsearch.js';
 import { scrapeLever } from './lever.js';
 import { scrapeRemotive } from './remotive.js';
 import { scrapeUsaJobs } from './usajobs.js';
@@ -77,13 +78,17 @@ export async function runScan(): Promise<ScanResult[]> {
   // retarget: HN is SWE-only by format, and The Muse retired its public
   // jobs API — every endpoint now sits behind a Cloudflare challenge and
   // 404s. Both were verified dead/unfit in the 2026-11-28 ops health check.)
-  const [remotive, adzuna, activeJobsDb, usajobs] = await Promise.all([
+  // JSearch covers the big boards (Indeed/LinkedIn/ZipRecruiter upstream
+  // via Google for Jobs) + staffing agencies — sanctioned-API access only;
+  // direct scraping of those boards is prohibited by their ToS.
+  const [remotive, adzuna, activeJobsDb, jsearch, usajobs] = await Promise.all([
     scrapeRemotive(effectiveKeywords),
     scrapeAdzuna(effectiveKeywords, effectiveLocations),
     scrapeActiveJobsDb(effectiveKeywords),
+    scrapeJSearch(effectiveKeywords),
     scrapeUsaJobs(effectiveKeywords),
   ]);
-  const results: ScraperResult[] = [remotive, adzuna, activeJobsDb, usajobs];
+  const results: ScraperResult[] = [remotive, adzuna, activeJobsDb, jsearch, usajobs];
 
   // --------- Direct career-page fetchers ---------
   // Split into two groups: API-based scrapers run in parallel (fast), while

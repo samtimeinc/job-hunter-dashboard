@@ -19,7 +19,7 @@ and the tank itself (see "Retarget" below).
 
 ```
 [GitHub Actions daily cron]  ← the ONE producer (scan.yml, 20:00 UTC)
-  │  aggregator APIs (Remotive, Adzuna, Active Jobs DB, USAJOBS)
+  │  aggregator APIs (Remotive, Adzuna, Active Jobs DB, JSearch, USAJOBS)
   │  + direct ATS scrapers (Greenhouse/Lever/Ashby/Workday templates,
   │    verified Amazon Playwright adapter; NeoGov/iCIMS/UWHires pending)
   ▼
@@ -168,13 +168,22 @@ The in-app **"Refresh now"** button hits `/api/scan` (Express, same
 | --- | --- | --- |
 | `DATABASE_URL` | Neon connection string. **Required.** | ✅ alive |
 | `ADZUNA_APP_ID` / `ADZUNA_API_KEY` | Adzuna aggregator. | ✅ working (use ≤1 geo query per scan to stay under rate limits) |
-| `RAPIDAPI_KEY` | Active Jobs DB (shared across RapidAPI providers). | ⚠️ returning 429 — re-subscribe/re-check quota on the RapidAPI marketplace |
+| `RAPIDAPI_KEY` | Active Jobs DB + JSearch (each needs its own Subscribe on the marketplace). | ⚠️ Active Jobs DB: monthly Jobs quota exhausted — resets on the plan's monthly anniversary (see Usage); JSearch: Subscribe on its marketplace page to activate |
 | `USAJOBS_API_KEY` | USAJOBS federal aggregator. | ✅ key accepted (per-keyword queries) |
 
 Scrapers whose key is missing or failing skip cleanly — only `DATABASE_URL`
 is required for the workflow to run. The Muse is gone entirely: its public
 jobs API was retired (Cloudflare-challenged, all endpoints 404), and
 Hacker News "Who is hiring?" was dropped with the SWE target.
+
+**On Indeed / LinkedIn / ZipRecruiter**: the app never scrapes those boards
+directly (ToS violations, and Actions datacenter IPs get blocked instantly).
+Coverage comes through sanctioned APIs instead — **JSearch** (Google for
+Jobs upstream, which indexes postings from all three boards **including
+staffing agencies** like Robert Half/TEKsystems/Insight Global, who are on
+the watchlist) and **Active Jobs DB** (indexes LinkedIn/ATS-hosted roles).
+Agency postings are leads on behalf of the real employer — the agent's
+verification step resolves the true employer and posting.
 
 ---
 

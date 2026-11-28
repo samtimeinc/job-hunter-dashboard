@@ -190,6 +190,27 @@ export const TARGET_COMPANIES: TargetCompany[] = [
   { name: 'T-Mobile', matchNames: ['t-mobile'] }, // Bellevue campus
 
   // ═══════════════════════════════════════════════════════════════════════
+  // Badge-only — IT staffing agencies (added 2026-11 by user request)
+  // ═══════════════════════════════════════════════════════════════════════
+  // Agencies cross-post their client roles to the boards the aggregators
+  // index (Indeed/LinkedIn/ZipRecruiter via JSearch/Active Jobs DB), so
+  // these badge-match by name without any direct scraping. Agency rows are
+  // LEADS on behalf of the real employer — the downstream agent
+  // verification step resolves the true employer and posting. matchNames
+  // stay specific (bare "volt" would match "volunteer"; bare "apex" would
+  // match half of tech).
+  { name: 'Robert Half', matchNames: ['robert half'] },
+  { name: 'Insight Global', matchNames: ['insight global'] },
+  { name: 'Kforce', matchNames: ['kforce'] },
+  { name: 'TEKsystems', matchNames: ['teksystems'] },
+  { name: 'Allegis Group / Aerotek / Actalent', matchNames: ['allegis group', 'aerotek', 'actalent'] },
+  { name: 'Randstad', matchNames: ['randstad'] },
+  { name: 'Adecco / Akkodis', matchNames: ['adecco', 'akkodis', 'modis'] },
+  { name: 'ManpowerGroup', matchNames: ['manpower', 'manpowergroup'] },
+  { name: 'Apex Systems', matchNames: ['apex systems'] },
+  { name: 'Collabera', matchNames: ['collabera'] },
+
+  // ═══════════════════════════════════════════════════════════════════════
   // Badge-only mega-tech (Playwright adapters exist but are DISABLED per
   // agents.md — never re-enable without re-deriving the live DOM selectors).
   // ═══════════════════════════════════════════════════════════════════════

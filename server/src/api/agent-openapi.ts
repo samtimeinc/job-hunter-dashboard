@@ -62,6 +62,7 @@ const JOB_SCHEMA = {
         'remotive',
         'adzuna',
         'active-jobs-db',
+        'jsearch',
         'usajobs',
         'greenhouse',
         'lever',

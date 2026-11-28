@@ -60,6 +60,7 @@
               "remotive",
               "adzuna",
               "active-jobs-db",
+              "jsearch",
               "usajobs",
               "greenhouse",
               "lever",
@@ -426,7 +427,7 @@
     "/openapi.json": {
       "get": {
         "summary": "OpenAPI document",
-        "description": "Returns this document (also available checked-in at openapi/agent.yaml).",
+        "description": "Returns this document (also checked in at openapi/agent.json).",
         "responses": {
           "200": {
             "description": "OpenAPI 3.0 JSON document.",
