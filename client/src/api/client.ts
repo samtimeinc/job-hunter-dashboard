@@ -1,5 +1,6 @@
 import type {
   AcknowledgeResponse,
+  CleanupResponse,
   DashboardPanelsResponse,
   DashboardSettings,
   ScanResult,
@@ -24,6 +25,9 @@ export const api = {
   getPanels: () => request<DashboardPanelsResponse>('/api/panels'),
   getStats: () => request<StatsResponse>('/api/jobs/stats'),
   acknowledge: () => request<AcknowledgeResponse>('/api/jobs/acknowledge', { method: 'POST' }),
+  /** Hide one job from the default views (204 No Content on success). */
+  hideJob: (id: string) =>
+    request<void>(`/api/jobs/${encodeURIComponent(id)}/hide`, { method: 'POST' }),
   getSettings: () => request<DashboardSettings>('/api/settings'),
   saveSettings: (body: DashboardSettings) =>
     request<DashboardSettings>('/api/settings', {
@@ -33,6 +37,12 @@ export const api = {
   /** Scan secret is read from VITE_SCAN_SECRET — only set in single-user deploys. */
   scanNow: () =>
     request<ScanResult[]>('/api/scan', {
+      method: 'POST',
+      headers: { 'X-Scan-Secret': import.meta.env.VITE_SCAN_SECRET ?? '' },
+    }),
+  /** Same secret as scanNow — cleanup permanently deletes expired + >180d rows. */
+  cleanupJobs: () =>
+    request<CleanupResponse>('/api/jobs/cleanup', {
       method: 'POST',
       headers: { 'X-Scan-Secret': import.meta.env.VITE_SCAN_SECRET ?? '' },
     }),

@@ -215,6 +215,31 @@ otherwise it 503s). **Never commit `.env`** and **never define
 
 ---
 
+## 🌐 HTTP API
+
+Dashboard + ops surface (the `/api/agent` machine surface is documented in
+the next section and in `openapi/agent.json`):
+
+| Method   | Path                      | Auth                                         | Purpose                                                                     |
+| -------- | ------------------------- | -------------------------------------------- | --------------------------------------------------------------------------- |
+| `GET`    | `/api/health`             | —                                            | Liveness probe                                                              |
+| `GET`    | `/api/panels`             | —                                            | The two dashboard panels: 4 best fits + 4 closing soon                      |
+| `GET`    | `/api/jobs`               | —                                            | Filtered job list (`search`, `sources`, `workModes`, `postedWithinDays`, `companyScope`, `visibility`, `page`, `pageSize`) |
+| `GET`    | `/api/jobs/stats`         | —                                            | Header counts (total, new-since-last-visit, by source, watchlist)           |
+| `POST`   | `/api/jobs/acknowledge`   | —                                            | Mark everything seen — clears the "new" badge                               |
+| `POST`   | `/api/jobs/:id/hide`      | —                                            | Hide one job from default views                                             |
+| `DELETE` | `/api/jobs/:id/hide`      | —                                            | Unhide a hidden job                                                         |
+| `POST`   | `/api/jobs/cleanup`       | `SCAN_SECRET`                                | Hard-delete expired + >180d-old rows (same rule as the weekly cron)         |
+| `GET`    | `/api/settings`           | —                                            | Current keywords / locations / watchlist                                    |
+| `PUT`    | `/api/settings`           | `AGENT_API_KEY` or `DASHBOARD_TOKEN` if set  | Replace settings (stays open in single-user deploys with neither configured) |
+| `POST`   | `/api/scan`               | `SCAN_SECRET`                                | Trigger a full scan now (the ↻ Refresh now button)                          |
+
+Secret-gated routes accept the secret via `X-Scan-Secret` (what the dashboard
+buttons send, from `VITE_SCAN_SECRET`), `Authorization: Bearer`, or
+`?secret=`. Not configured on the server → `503`; wrong secret → `401`.
+
+---
+
 ## 🤖 Agent API v2
 
 Key-gated surface at `/api/agent` for the external verification workflow:

@@ -19,6 +19,7 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,json,md}\" --ignore-path .gitignore",
     "scan": "tsx server/scripts/run-scan.ts",
     "prune:locations": "tsx server/scripts/prune-locations.ts",
+    "prune:expired": "tsx server/scripts/prune-expired.ts",
     "db:generate": "npm run generate -w server",
     "db:push": "npm run push -w server",
     "db:studio": "npm run studio -w server"

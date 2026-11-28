@@ -11,6 +11,7 @@ const PANEL_SIZE = 4;
 export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
 
   const { stats, loading: statsLoading, refresh: refreshStats } = useStats();
@@ -45,6 +46,46 @@ export default function App() {
     }
   }, [refreshPanels, refreshStats]);
 
+  const runCleanup = useCallback(async () => {
+    const confirmed = window.confirm(
+      'Delete expired postings and postings older than 180 days? This cannot be undone.',
+    );
+    if (!confirmed) return;
+    setCleaning(true);
+    setScanMessage(null);
+    try {
+      const result = await api.cleanupJobs();
+      setScanMessage(
+        result.deletedTotal > 0
+          ? `Cleanup removed ${result.deletedTotal} posting${result.deletedTotal === 1 ? '' : 's'} ` +
+            `(${result.deletedExpired} expired, ${result.deletedOld} older than 180 days).`
+          : 'Nothing to clean — no expired or 180-day-old postings.',
+      );
+      await Promise.all([refreshPanels(), refreshStats()]);
+    } catch (err) {
+      setScanMessage(`Cleanup failed: ${(err as Error).message}`);
+    } finally {
+      setCleaning(false);
+    }
+  }, [refreshPanels, refreshStats]);
+
+  const hideJob = useCallback(
+    async (job: { id: string; title: string }) => {
+      const confirmed = window.confirm(
+        `Hide "${job.title}"? It will disappear from the dashboard panels and counts.`,
+      );
+      if (!confirmed) return;
+      try {
+        await api.hideJob(job.id);
+        setScanMessage(`Hidden "${job.title}".`);
+        await Promise.all([refreshPanels(), refreshStats()]);
+      } catch (err) {
+        setScanMessage(`Hide failed: ${(err as Error).message}`);
+      }
+    },
+    [refreshPanels, refreshStats],
+  );
+
   return (
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
@@ -56,6 +97,15 @@ export default function App() {
           <div className="flex items-center gap-2">
             <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(true)}>
               ⚙ Settings
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={runCleanup}
+              disabled={cleaning}
+              title="Delete expired postings and postings older than 180 days"
+            >
+              {cleaning ? 'Cleaning…' : '🧹 Cleanup'}
             </button>
             <button type="button" className="btn-primary" onClick={triggerScan} disabled={scanning}>
               {scanning ? 'Scanning…' : '↻ Refresh now'}
@@ -108,7 +158,9 @@ export default function App() {
                 ))}
               {!panelsLoading &&
                 (panels?.bestFits.length ? (
-                  panels.bestFits.map((j) => <JobCard key={j.id} job={j} showFitScore />)
+                  panels.bestFits.map((j) => (
+                    <JobCard key={j.id} job={j} showFitScore onHide={hideJob} />
+                  ))
                 ) : (
                   <div className="rounded-xl bg-white p-6 text-sm text-slate-500 ring-1 ring-slate-200 sm:col-span-2">
                     No harvested roles yet — run a scan.
@@ -132,7 +184,7 @@ export default function App() {
                 ))}
               {!panelsLoading &&
                 (panels?.closingSoon.length ? (
-                  panels.closingSoon.map((j) => <JobCard key={j.id} job={j} />)
+                  panels.closingSoon.map((j) => <JobCard key={j.id} job={j} onHide={hideJob} />)
                 ) : (
                   <div className="rounded-xl bg-white p-6 text-sm text-slate-500 ring-1 ring-slate-200 sm:col-span-2">
                     Nothing harvested yet — run a scan.

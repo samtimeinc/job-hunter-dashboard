@@ -145,6 +145,21 @@ export interface AcknowledgeResponse {
   acknowledgedAt: string;
 }
 
+/** Result of the stale-row cleanup (weekly cron + the dashboard 🧹 button):
+ *  hard-deletes rows whose published closing date has passed and rows older
+ *  than the max age (180 days, anchored on posted_at falling back to
+ *  first_seen_at). */
+export interface CleanupResponse {
+  /** Rows deleted because closes_at is in the past. */
+  deletedExpired: number;
+  /** Rows deleted because they predate the 180-day cutoff. */
+  deletedOld: number;
+  /** deletedExpired + deletedOld. */
+  deletedTotal: number;
+  /** ISO instant the cleanup ran. */
+  ranAt: string;
+}
+
 /** Empty body for hide/unhide endpoints — status conveyed via the HTTP code. */
 export interface VisibilityUpdateResponse {
   hiddenAt: string | null;

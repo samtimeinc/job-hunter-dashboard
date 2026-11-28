@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { format, isValid } from 'date-fns';
 import type { FitJob, PanelJob } from '@jobhunt/shared';
 import { Salary } from './Salary.js';
@@ -10,6 +11,9 @@ interface Props {
   job: CardJob;
   /** Show the mechanical fit score (best-fits panel only). */
   showFitScore?: boolean;
+  /** When provided, renders the small ✕ hide button; the caller owns the
+   *  confirmation dialog and the hide API call. */
+  onHide?: (job: { id: string; title: string }) => Promise<void> | void;
 }
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -34,10 +38,21 @@ function closesLabel(iso: string | null | undefined): string | null {
   return format(d, 'MMM d');
 }
 
-export function JobCard({ job, showFitScore }: Props) {
+export function JobCard({ job, showFitScore, onHide }: Props) {
   const closing = closesLabel(job.closesAt);
   const applyUrl = job.applyUrl ?? job.url;
   const isNew = !job.acknowledgedAt;
+  const [hiding, setHiding] = useState(false);
+
+  const handleHide = async () => {
+    if (!onHide || hiding) return;
+    setHiding(true);
+    try {
+      await onHide({ id: job.id, title: job.title });
+    } finally {
+      setHiding(false);
+    }
+  };
 
   return (
     <article className="flex h-full flex-col gap-2.5 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
@@ -59,6 +74,18 @@ export function JobCard({ job, showFitScore }: Props) {
           >
             {(job as FitJob).fitScore}
           </span>
+        )}
+        {onHide && (
+          <button
+            type="button"
+            onClick={handleHide}
+            disabled={hiding}
+            aria-label={`Hide ${job.title}`}
+            title="Hide this job from the dashboard"
+            className="shrink-0 rounded-full p-1 text-xs leading-none text-slate-300 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+          >
+            ✕
+          </button>
         )}
       </div>
 

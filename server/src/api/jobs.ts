@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import type { CompanyScope, JobFilters, JobSource, Visibility, WorkMode } from '@jobhunt/shared';
+import { cleanupExpiredJobs } from '../db/queries/cleanup.js';
 import { acknowledgeAll, hideJob, listJobs, unhideJob } from '../db/queries/jobs.js';
 import { getStats } from '../db/queries/stats.js';
-import { asyncHandler } from './middleware.js';
+import { asyncHandler, requireScanSecret } from './middleware.js';
 
 export const jobsRouter = Router();
 
@@ -30,6 +31,17 @@ jobsRouter.post(
   '/acknowledge',
   asyncHandler(async (_req, res) => {
     res.json(await acknowledgeAll());
+  }),
+);
+
+/** POST /api/jobs/cleanup — hard-delete expired + >180d-old rows (the weekly
+ *  cron's rule; same code path as `npm run prune:expired`). Secret-gated like
+ *  POST /api/scan because this permanently removes tank rows. */
+jobsRouter.post(
+  '/cleanup',
+  requireScanSecret,
+  asyncHandler(async (_req, res) => {
+    res.json(await cleanupExpiredJobs());
   }),
 );
 

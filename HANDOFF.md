@@ -15,6 +15,15 @@
   20:00 UTC) writing to Neon. Re-enabled 2026-11-28 after GitHub
   auto-disabled it for repo inactivity (~60 days idle since 2026-08-13) —
   if scans stop, check Actions for `disabled_inactivity` first.
+- ✅ **Weekly cleanup** — `.github/workflows/cleanup.yml` (Mon 08:00 UTC =
+  Mon 00:00 PST; drifts to Sun 23:00 local during PDT — GitHub cron is
+  UTC-only) runs `npm run prune:expired`: hard-deletes rows whose published
+  `closes_at` has passed plus rows older than 180 days (posted_at, falling
+  back to first_seen_at). On-demand equivalent: the dashboard 🧹 Cleanup
+  button → `POST /api/jobs/cleanup` (SCAN_SECRET-gated). Both share
+  `cleanupExpiredJobs()` in `server/src/db/queries/cleanup.ts`. Complements
+  the per-scan `deactivateStaleJobs(60)` soft-expire — that hides >60d rows,
+  the weekly cleanup deletes them at 180d.
 - ✅ **Consumer 1 (human)** — dashboard is exactly two panels served by
   `GET /api/panels`: **4 best fits** (mechanical harvest-criteria score with
   an explainable breakdown) and **4 closest to expiration** (real `closesAt`

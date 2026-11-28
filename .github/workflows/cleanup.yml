@@ -1,0 +1,50 @@
+# Weekly tank cleanup: hard-delete expired + too-old job rows from Neon.
+#
+# Runs `npm run prune:expired` (server/scripts/prune-expired.ts →
+# cleanupExpiredJobs()): deletes rows whose published closes_at has passed and
+# rows older than 180 days (posted_at, falling back to first_seen_at). This is
+# scan/storage ops for the harvesting tank — NOT a deploy workflow (Vercel owns
+# deploys, see agents.md).
+#
+# Why on Actions (same reasoning as scan.yml): this workspace has no local
+# .env — DATABASE_URL lives only in the repo secrets, so DB-writing jobs run
+# on an Actions runner. The on-demand path for humans is the dashboard's
+# 🧹 Cleanup button (POST /api/jobs/cleanup, SCAN_SECRET-gated), which calls
+# the same query function.
+#
+# Required repo secrets: DATABASE_URL only.
+
+name: Weekly tank cleanup
+
+on:
+  schedule:
+    # Monday 00:00 PST == 08:00 UTC (PST = UTC-8).
+    # GitHub cron is UTC-only: during PDT (UTC-7, Mar–Nov) this fires at
+    # 23:00 Sunday local. Accepted drift — scheduled workflows may also slip
+    # a few minutes under GitHub load.
+    - cron: '0 8 * * 1'
+  workflow_dispatch: {} # enables the manual "Run workflow" button
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci
+
+      - name: Run cleanup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run prune:expired
