@@ -130,19 +130,19 @@ export async function scrapeActiveJobsDb(keywords: string[]): Promise<ScraperRes
 
   try {
     // Title filter — OR-across-keywords. The user's keyword list represents
-    // ALTERNATIVE search intentions (e.g. they want React jobs OR Node jobs
-    // OR TypeScript jobs), not one hybrid role. The API title-param does
+    // ALTERNATIVE search intentions (e.g. they want "help desk" OR "IT
+    // support" OR "SDET" jobs), not one hybrid role. The API title-param does
     // AND-across-quoted-tokens, so `"React" "Node" "TypeScript"` would match
     // zero jobs (no title literally contains all three). Wrap each in quotes
-    // and join with ` OR ` so we get the union. Cap at 10 keywords — keeps
-    // the URL well under common length limits while accommodating a realistic
-    // long-tail of synonyms (React, JavaScript, frontend, …).
+    // and join with ` OR ` so we get the union. Cap is URL-hygiene headroom
+    // only (a 20-term OR expression is still a short URL) — keep it ≥ the
+    // settings list length so no role family silently drops out of the query.
     //
     // Verified against the live API 2026-08-07:
     //   `"React"`            → 33 jobs/7d
     //   `"React" "Node"`     →  1   (AND — almost nothing matches)
     //   `"React" OR "Node"`  → broad union (the intent)
-    const cleanedKw = keywords.map((k) => k.replace(/"/g, '')).slice(0, 10);
+    const cleanedKw = keywords.map((k) => k.replace(/"/g, '')).slice(0, 20);
     const titleExpr = cleanedKw.length
       ? cleanedKw.map((k) => `"${k}"`).join(' OR ')
       : '';

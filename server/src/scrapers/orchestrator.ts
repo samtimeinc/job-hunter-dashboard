@@ -27,9 +27,13 @@ import {
 import { computeDuplicateGroupKey } from '../db/queries/dedupe.js';
 
 /** Fallback harvest keywords when the settings store is empty — the
- *  early-career IT-support role families (2026-11 retarget). The live values
- *  come from the settings store in Neon, edited via /api/settings. */
+ *  early-career IT-support role families (2026-11 retarget) plus the QA
+ *  families (2026-12: QA automation / SDET). The live values come from the
+ *  settings store in Neon, edited via /api/settings — keep the two lists in
+ *  sync when adding a role family. */
 const DEFAULT_KEYWORDS = [
+  'QA automation',
+  'SDET',
   'help desk',
   'service desk',
   'IT support',

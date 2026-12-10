@@ -85,7 +85,9 @@
 2. **Neon settings store** — keywords + locations are runtime data the scan
    reads every run. Reset via the `reset-targeting` maintenance task;
    editable at runtime via ⚙ Settings (`PUT /api/settings`). Current
-   values: 15 IT keywords; locations `["Washington", "Remote"]`.
+   values: 17 keywords — the 15 IT families + `QA automation` / `SDET`
+   (added 2026-12, kept FIRST in the list: JSearch only queries the head —
+   see jsearch.ts `buildQuery`); locations `["Washington", "Remote"]`.
 3. **Tank rows** — purged via `purge-legacy-tank`; out-of-area inserts are
    blocked by the location filter going forward.
 

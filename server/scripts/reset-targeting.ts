@@ -24,8 +24,13 @@ dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
  * or via the Actions "Tank maintenance" workflow → reset-targeting.
  */
 
-/** Mirrors DEFAULT_KEYWORDS in server/src/scrapers/orchestrator.ts. */
+/** Mirrors DEFAULT_KEYWORDS in server/src/scrapers/orchestrator.ts. The two
+ *  QA/SDET families (added 2026-12) sit FIRST so they land inside JSearch's
+ *  6-keyword window (jsearch.ts buildQuery slices the head of the list — it
+ *  is a single request per scan). */
 const KEYWORDS = [
+  'QA automation',
+  'SDET',
   'help desk',
   'service desk',
   'IT support',

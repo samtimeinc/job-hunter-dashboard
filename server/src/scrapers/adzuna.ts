@@ -187,13 +187,15 @@ export async function scrapeAdzuna(
         // The keyword list expresses ALTERNATIVE search intentions ("help
         // desk" OR "IT support" OR …). `what_or` (comma-separated) gives the
         // OR union; a space-joined `what` ANDs the words and starves the
-        // query. Cap at 10 keywords like Active Jobs DB for URL hygiene.
+        // query. Cap is URL-hygiene headroom only (a 20-term `what_or` is
+        // still a short URL) — keep it ≥ the settings list length so no role
+        // family silently drops out of the query.
         url.searchParams.set(
           'what_or',
           keywords
             .map((k) => k.replace(/,/g, '').trim())
             .filter(Boolean)
-            .slice(0, 10)
+            .slice(0, 20)
             .join(','),
         );
         url.searchParams.set('content-type', 'application/json');

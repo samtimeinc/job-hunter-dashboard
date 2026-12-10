@@ -74,7 +74,9 @@ export async function scrapeUsaJobs(keywords: string[]): Promise<ScraperResult> 
     // whole keyword list matches nothing (verified 2026-11-28: the SWE-era
     // joined query returned 0 results with HTTP 200). Query each keyword
     // separately in parallel and merge by id; each request failing cleanly
-    // contributes 0 rows.
+    // contributes 0 rows. The cap only bounds the per-scan request fan-out
+    // (one API call per keyword) — keep it ≥ the settings list length so no
+    // role family silently drops out.
     const headers = {
       'Authorization-Key': config.keys.usajobsApiKey,
       Host: 'data.usajobs.gov',
@@ -82,7 +84,7 @@ export async function scrapeUsaJobs(keywords: string[]): Promise<ScraperResult> 
       Accept: 'application/json',
     };
     const perKeyword = await Promise.all(
-      keywords.slice(0, 15).map((kw) =>
+      keywords.slice(0, 20).map((kw) =>
         fetchJson<UsaJobsResponse>(
           `${API_BASE}?Keyword=${encodeURIComponent(kw)}&ResultsPerPage=50`,
           { headers },
