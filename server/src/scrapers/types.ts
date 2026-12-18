@@ -151,6 +151,13 @@ export function matchesAny(text: string, needles: string[]): boolean {
  *    we can't confirm the radius, and we never infer location from an
  *    employer HQ or a regional label.
  *  - "Washington, DC" never passes (classic false positive on "washington").
+ *  - Geography beats a claimed work mode: when the location string itself
+ *    names a confident out-of-radius place (Washington DC, Spokane, …), the
+ *    job rejects even if workMode says "remote" — that flag is routinely
+ *    derived from description text or an aggregator boolean, and it was
+ *    wrong about every DC on-site help-desk row that polluted the tank
+ *    (2026-12). Only a location that ITSELF says "remote" ("Remote —
+ *    Washington, DC", i.e. US-remote with a DC HQ) keeps the bypass.
  *  - Any other token = plain case-insensitive substring match (escape hatch).
  *
  * Jobs with no location AND no remote signal are REJECTED — ambiguous noise.
@@ -159,7 +166,8 @@ export function passesLocationFilter(job: RawJob, allowed: string[]): boolean {
   if (allowed.length === 0) return true; // Filter disabled → accept everything.
 
   const locationText = (job.location ?? '').toLowerCase();
-  const isRemote = job.workMode === 'remote' || /\bremote\b/.test(locationText);
+  const locationSaysRemote = /\bremote\b/.test(locationText);
+  const isRemote = job.workMode === 'remote' || locationSaysRemote;
   const tokens = allowed.map((a) => a.toLowerCase());
   const remoteAllowed = tokens.includes('remote');
   const waAllowed = tokens.some((t) => t === 'washington' || t === 'wa');
@@ -171,6 +179,11 @@ export function passesLocationFilter(job: RawJob, allowed: string[]): boolean {
     // detection on the raw location string.
     const country = job.country ?? detectCountry(job.location);
     if (country && country !== 'US') return false;
+    // Geography veto: a work site named in the location string outranks a
+    // "remote" claim that comes only from workMode/description text. The
+    // strict tier (computeLocationEligibility) already had this precedence —
+    // DC before remote — so this aligns the permissive tier with it.
+    if (!locationSaysRemote && isWaOutOfRadiusLocation(locationText)) return false;
     return true;
   }
 

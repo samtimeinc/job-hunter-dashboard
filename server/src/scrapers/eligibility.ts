@@ -356,11 +356,17 @@ export function isWaRadiusLocation(text: string): boolean {
 
 /** True when the location names a known WA place OUTSIDE the Tukwila radius
  *  (including the Tri-Cities). Ambiguity note: "Vancouver" alone likely means
- *  BC — treat as out-of-radius either way; "Vancouver, WA" is explicitly out. */
+ *  BC — treat as out-of-radius either way; "Vancouver, WA" is explicitly out.
+ *
+ *  Washington, DC counts too: it's the classic "washington" false positive
+ *  and a confident US work-site outside the radius, so both tiers (the
+ *  dashboard's passesLocationFilter and computeLocationEligibility) veto it
+ *  through this one predicate — the lists stay shared, never forked. */
 export function isWaOutOfRadiusLocation(text: string): boolean {
   const t = normalizeLocationText(text);
   if (!t) return false;
   const padded = ` ${t} `;
+  if (DC_TOKENS.test(padded)) return true;
   for (const token of WA_OUT_OF_RADIUS_TOKENS) {
     const tok = token.trim().toLowerCase();
     if (!tok) continue;
@@ -516,12 +522,11 @@ export function computeLocationEligibility(
   if (!ELIGIBLE_COUNTRIES.has(resolved)) return 'ineligible';
 
   const text = normalizeLocationText(location ?? '');
-  const padded = ` ${text} `;
-
-  // DC is never Washington State.
-  if (DC_TOKENS.test(padded)) return 'ineligible';
 
   // Known WA place outside the radius (Tri-Cities, Spokane, Vancouver WA…).
+  // DC is never Washington State — it vetoes through the same predicate
+  // (isWaOutOfRadiusLocation folds the DC tokens in) before any work-mode
+  // branch can run, exactly like the dashboard's permissive filter.
   if (isWaOutOfRadiusLocation(text)) return 'ineligible';
 
   // A place inside the radius — in-target regardless of work mode.

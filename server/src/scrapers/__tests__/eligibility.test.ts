@@ -158,6 +158,11 @@ describe('WA radius helpers', () => {
     expect(isWaOutOfRadiusLocation('Vancouver, WA')).toBe(true);
     expect(isWaOutOfRadiusLocation('Yakima, WA')).toBe(true);
     expect(isWaOutOfRadiusLocation('Seattle, WA')).toBe(false);
+    // DC rides along in the same shared predicate (classic "washington"
+    // false positive; Adzuna spells it "Washington, D.C., US").
+    expect(isWaOutOfRadiusLocation('Washington, DC')).toBe(true);
+    expect(isWaOutOfRadiusLocation('Washington, D.C., US')).toBe(true);
+    expect(isWaOutOfRadiusLocation('District of Columbia')).toBe(true);
   });
 
   it('hasWaStateContext detects WA/Washington but not DC', () => {
@@ -195,6 +200,34 @@ describe('passesLocationFilter (2026-11 WA semantics)', () => {
     expect(passesLocationFilter(makeJob('Portland, OR'), ['Washington'])).toBe(false);
     expect(passesLocationFilter(makeJob('New York, NY'), ['Washington'])).toBe(false);
     expect(passesLocationFilter(makeJob('Washington, DC'), ['Washington'])).toBe(false);
+  });
+
+  it('a flag-only remote claim cannot override out-of-radius geography', () => {
+    // 2026-12 live repro: Adzuna's `where=Washington` geocoded to the DC
+    // metro, and remote flags derived from description text let on-site DC
+    // help-desk rows through into the tank. Geography must win over a flag.
+    expect(
+      passesLocationFilter(makeJob('Washington, D.C., US', 'remote'), ['Washington', 'Remote']),
+    ).toBe(false);
+    expect(
+      passesLocationFilter(makeJob('Washington, DC', 'remote'), ['Washington', 'Remote']),
+    ).toBe(false);
+    expect(
+      passesLocationFilter(makeJob('Spokane, WA', 'remote'), ['Washington', 'Remote']),
+    ).toBe(false);
+    // US-remote with no confident out-of-radius geography still passes.
+    expect(
+      passesLocationFilter(makeJob('New York, NY', 'remote'), ['Washington', 'Remote']),
+    ).toBe(true);
+  });
+
+  it('a location that itself says remote keeps the bypass (HQ label, not work site)', () => {
+    expect(passesLocationFilter(makeJob('Remote — Washington, DC'), ['Washington', 'Remote'])).toBe(
+      true,
+    );
+    expect(
+      passesLocationFilter(makeJob('Remote - Washington, DC', 'remote'), ['Washington', 'Remote']),
+    ).toBe(true);
   });
 
   it('rejects non-US remotes but keeps explicit-US and bare remotes', () => {
