@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { format, isValid } from 'date-fns';
 import type { Job, PanelJob } from '@jobhunt/shared';
+import { IconRestore, IconStar, IconX } from './Icons.js';
 import { Salary } from './Salary.js';
 import { TimeAgo } from './TimeAgo.js';
 import { WorkModeBadge } from './WorkModeBadge.js';
@@ -13,9 +14,9 @@ interface Props {
   job: CardJob;
   /** Show the mechanical fit score (best-fits tab only). */
   showFitScore?: boolean;
-  /** Renders the ✕ hide button; confirming calls this. */
+  /** Renders the hide button; confirming calls this. */
   onHide?: (job: { id: string; title: string }) => Promise<void> | void;
-  /** Renders the ↺ restore button (hidden tab); confirming calls this.
+  /** Renders the restore button (hidden tab); confirming calls this.
    *  Exactly one of onHide/onRestore per card. */
   onRestore?: (job: { id: string; title: string }) => Promise<void> | void;
 }
@@ -45,22 +46,20 @@ function closesLabel(iso: string | null | undefined): string | null {
 /** Copy for the two in-card confirm flows (hide / restore). */
 const ACTIONS = {
   hide: {
-    glyph: '✕',
     title: 'Hide this job?',
     note: (t: string) => `“${t}” will disappear from the dashboard panels and counts.`,
     confirm: 'Hide',
     confirmInProgress: 'Hiding…',
     cancel: 'Keep',
-    confirmClass: 'btn bg-rose-600 text-white hover:bg-rose-500',
+    confirmClass: 'btn-danger',
   },
   restore: {
-    glyph: '↺',
     title: 'Restore this job?',
     note: (t: string) => `“${t}” will reappear on the dashboard where it belongs.`,
     confirm: 'Restore',
     confirmInProgress: 'Restoring…',
     cancel: 'Cancel',
-    confirmClass: 'btn bg-emerald-600 text-white hover:bg-emerald-500',
+    confirmClass: 'btn-primary',
   },
 } as const;
 
@@ -98,7 +97,7 @@ export function JobCard({ job, showFitScore, onHide, onRestore }: Props) {
   };
 
   return (
-    <article className="relative flex h-full flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+    <article className="tick-panel relative flex h-full flex-col overflow-hidden rounded-md border border-hairline bg-surface transition-colors motion-reduce:transition-none hover:border-hairline-hot hover:bg-surface-hot">
       {/* Front layer — the job content. Slides left while confirming. */}
       <div
         aria-hidden={confirming}
@@ -107,22 +106,25 @@ export function JobCard({ job, showFitScore, onHide, onRestore }: Props) {
         }`}
       >
         <div className="flex items-start justify-between gap-2">
-          <h3 className="text-sm font-semibold leading-snug text-slate-900">
+          <h3 className="text-sm font-semibold leading-snug text-ink">
             <a
               href={applyUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="hover:text-blue-700 hover:underline"
+              className="hover:text-accent hover:underline"
             >
               {job.title}
             </a>
           </h3>
           {showFitScore && (
             <span
-              className="shrink-0 rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold tabular-nums text-blue-800"
+              className="inline-flex shrink-0 items-baseline gap-1 rounded border border-hairline-strong px-1.5 py-0.5"
               title="Mechanical fit score over the harvest criteria"
             >
-              {job.fitScore}
+              <span className="font-mono text-sm font-semibold tabular-nums leading-none text-ink">
+                {job.fitScore}
+              </span>
+              <span className="font-mono text-xs uppercase leading-none text-mist">fit</span>
             </span>
           )}
           {action && (
@@ -131,26 +133,28 @@ export function JobCard({ job, showFitScore, onHide, onRestore }: Props) {
               onClick={() => setConfirming(true)}
               aria-label={`${action.title.replace('?', '')} — ${job.title}`}
               title={action === ACTIONS.restore ? 'Restore this job to the dashboard' : 'Hide this job from the dashboard'}
-              className="shrink-0 rounded-full p-1 text-xs leading-none text-slate-300 transition hover:bg-slate-100 hover:text-slate-600"
+              className={`shrink-0 rounded p-1 leading-none transition-colors motion-reduce:transition-none hover:bg-surface-2 ${
+                action === ACTIONS.restore ? 'text-ok hover:text-ink' : 'text-mist hover:text-ink'
+              }`}
             >
-              {action.glyph}
+              {action === ACTIONS.restore ? <IconRestore /> : <IconX />}
             </button>
           )}
         </div>
 
-        <div className="text-xs font-medium text-slate-600">{job.company}</div>
+        <div className="text-[13px] font-medium text-ink-dim">{job.company}</div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           <WorkModeBadge mode={job.workMode} />
           {job.location && (
-            <span className="chip max-w-[220px] truncate border-slate-200 bg-slate-50 text-slate-700">
+            <span className="chip max-w-[220px]">
               {job.location}
             </span>
           )}
-          {job.seniority && <span className="chip bg-sky-100 text-sky-800">{job.seniority}</span>}
+          {job.seniority && <span className="chip text-mist">{job.seniority}</span>}
           {job.isTargetCompany && (
-            <span className="chip bg-emerald-100 text-emerald-800" title="Watchlist employer">
-              ★ WA employer
+            <span className="chip border-ok/60 text-ok" title="Watchlist employer">
+              <IconStar className="h-3 w-3" /> WA employer
             </span>
           )}
         </div>
@@ -162,11 +166,13 @@ export function JobCard({ job, showFitScore, onHide, onRestore }: Props) {
             currency={job.salaryCurrency}
             period={job.salaryPeriod}
           />
-          <span className="text-slate-400">{SOURCE_LABELS[job.source] ?? job.source}</span>
+          <span className="font-mono text-xs uppercase tracking-[0.06em] text-mist">
+            {SOURCE_LABELS[job.source] ?? job.source}
+          </span>
         </div>
 
-        <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-2 text-xs">
-          <span className="text-slate-500">
+        <div className="mt-auto flex items-center justify-between gap-2 border-t border-hairline pt-2 font-mono text-xs text-mist">
+          <span>
             Posted <TimeAgo value={job.postedAt} />
           </span>
           {/* Honest labels: a real closing date only exists when the source
@@ -174,18 +180,20 @@ export function JobCard({ job, showFitScore, onHide, onRestore }: Props) {
             "expires soon". */}
           {job.reason === 'longest_posted' ? (
             <span
-              className="font-medium text-slate-500"
+              className="uppercase tracking-[0.04em]"
               title="No closing date published — shown because it has been posted the longest"
             >
               longest posted
             </span>
           ) : closing ? (
-            <span className="font-semibold text-rose-600">closes {closing}</span>
+            <span className="font-semibold uppercase tracking-[0.04em] text-alarm">
+              closes {closing}
+            </span>
           ) : job.reason === 'closing_soon' ? null : (
-            <span className="text-slate-400">no close date</span>
+            <span className="uppercase tracking-[0.04em]">no close date</span>
           )}
           {isNew && (
-            <span className="ml-1 rounded bg-new_badge-bg px-1.5 py-0.5 text-[10px] font-bold uppercase text-new_badge-text">
+            <span className="rounded border border-attn/70 px-1 font-semibold uppercase text-attn">
               new
             </span>
           )}
@@ -197,12 +205,12 @@ export function JobCard({ job, showFitScore, onHide, onRestore }: Props) {
       {action && (
         <div
           aria-hidden={!confirming}
-          className={`absolute inset-0 flex flex-col justify-center gap-2 bg-white p-4 transition-transform duration-300 ease-out motion-reduce:transition-none ${
+          className={`absolute inset-0 flex flex-col justify-center gap-2 bg-surface-2 p-4 transition-transform duration-300 ease-out motion-reduce:transition-none ${
             confirming ? 'translate-x-0' : 'translate-x-full'
           }`}
         >
-          <p className="text-sm font-semibold text-slate-900">{action.title}</p>
-          <p className="text-xs text-slate-500">{action.note(job.title)}</p>
+          <p className="text-sm font-semibold text-ink">{action.title}</p>
+          <p className="text-xs text-mist">{action.note(job.title)}</p>
           <div className="mt-2 flex gap-2">
             <button
               type="button"

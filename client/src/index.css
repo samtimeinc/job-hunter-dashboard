@@ -2,28 +2,105 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Night Ops Console palette — RGB channel triplets so both Tailwind
+   utilities (via <alpha-value>) and plain CSS below share one source. */
+:root {
+  --c-canvas: 10 14 20;
+  --c-surface: 16 21 29;
+  --c-surface-hot: 19 25 35;
+  --c-surface-2: 22 29 40;
+  --c-ink: 230 237 243;
+  --c-ink-dim: 176 188 201;
+  --c-mist: 139 148 158;
+  --c-hairline: 230 237 243;
+  --c-accent: 34 211 238;
+  --c-accent-bright: 103 232 249;
+  --c-accent-ink: 5 36 43;
+  --c-ok: 63 185 80;
+  --c-attn: 210 153 34;
+  --c-alarm: 248 81 73;
+}
+
 @layer base {
   body {
-    @apply font-sans;
+    @apply bg-canvas font-sans text-ink antialiased;
+    /* Faint dot grid separating the canvas from panel surfaces. */
+    background-image: radial-gradient(rgb(var(--c-hairline) / 0.045) 1px, transparent 1px);
+    background-size: 26px 26px;
+  }
+  ::selection {
+    background: rgb(var(--c-accent) / 0.3);
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--c-accent) / 1);
+    outline-offset: 2px;
+    border-radius: 4px;
   }
 }
 
 @layer components {
   .btn {
-    @apply inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium
-           transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex items-center gap-1.5 rounded-md border border-hairline-strong
+           px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-[0.08em] text-ink
+           transition-colors motion-reduce:transition-none
+           hover:border-hairline-hot hover:bg-surface-2
+           disabled:cursor-not-allowed disabled:opacity-50;
   }
+  /* The only solid-accent surface: the primary action. */
   .btn-primary {
-    @apply btn bg-slate-900 text-white hover:bg-slate-700;
+    @apply btn border-accent bg-accent text-accent-ink hover:border-accent-bright hover:bg-accent-bright;
   }
   .btn-secondary {
-    @apply btn bg-white border border-slate-300 text-slate-700 hover:bg-slate-100;
+    @apply btn;
+  }
+  .btn-danger {
+    @apply btn border-alarm bg-transparent text-alarm hover:bg-alarm/10;
   }
   .chip {
-    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium;
+    @apply inline-flex max-w-full items-center gap-1 overflow-hidden text-ellipsis whitespace-nowrap
+           rounded border border-hairline-strong px-1.5 py-0.5 font-mono text-xs text-ink-dim;
+  }
+  .eyebrow {
+    @apply font-mono text-xs uppercase tracking-[0.12em] text-mist;
   }
   .input {
-    @apply w-full rounded-lg border border-slate-300 bg-white px-1 py-1.5 text-sm
-           focus:outline-none focus:ring-2 focus:ring-slate-400;
+    @apply w-full rounded-md border border-hairline-strong bg-surface-2 px-2 py-1.5 text-sm text-ink
+           placeholder:text-mist focus:outline-none focus:ring-2 focus:ring-accent;
+  }
+
+  /* HUD corner brackets on panels/cards (top-left + bottom-right). */
+  .tick-panel {
+    position: relative;
+  }
+  .tick-panel::before,
+  .tick-panel::after {
+    content: '';
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    pointer-events: none;
+    transition: border-color 140ms ease;
+  }
+  .tick-panel::before {
+    top: -1px;
+    left: -1px;
+    border-top: 1px solid rgb(var(--c-hairline) / 0.22);
+    border-left: 1px solid rgb(var(--c-hairline) / 0.22);
+  }
+  .tick-panel::after {
+    bottom: -1px;
+    right: -1px;
+    border-bottom: 1px solid rgb(var(--c-hairline) / 0.22);
+    border-right: 1px solid rgb(var(--c-hairline) / 0.22);
+  }
+  .tick-panel:hover::before,
+  .tick-panel:hover::after {
+    border-color: rgb(var(--c-hairline) / 0.4);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tick-panel::before,
+    .tick-panel::after {
+      transition: none;
+    }
   }
 }

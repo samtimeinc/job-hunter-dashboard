@@ -6,11 +6,11 @@ interface Props {
 
 /** "3 days ago" style label; renders "—" for unknown dates. */
 export function TimeAgo({ value }: Props) {
-  if (!value) return <span className="text-slate-400">—</span>;
+  if (!value) return <span className="text-mist">—</span>;
   const date = new Date(value);
-  if (!isValid(date)) return <span className="text-slate-400">—</span>;
+  if (!isValid(date)) return <span className="text-mist">—</span>;
   return (
-    <span className="text-slate-600" title={date.toLocaleString()}>
+    <span className="text-mist" title={date.toLocaleString()}>
       {formatDistanceToNow(date, { addSuffix: true })}
     </span>
   );

@@ -5,44 +5,113 @@ interface Props {
   loading: boolean;
 }
 
-/** Header strip showing the tank's headline counts. */
+/** Source key → statusbar/legend label (mono, uppercase). */
+const SOURCE_LABELS: Record<string, string> = {
+  adzuna: 'Adzuna',
+  'active-jobs-db': 'Active-Jobs',
+  usajobs: 'USAJOBS',
+  remotive: 'Remotive',
+};
+
+export interface SourceCount {
+  key: string;
+  label: string;
+  count: number;
+}
+
+/** Real per-source breakdown, biggest first, capped at three for display. */
+export function topSources(stats: StatsResponse): SourceCount[] {
+  return Object.entries(stats.bySource)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([key, n]) => ({ key, label: SOURCE_LABELS[key] ?? key, count: n }));
+}
+
+/** Segment + legend color for the i-th top source. */
+export function sourceColor(index: number): string {
+  return ['bg-accent', 'bg-attn', 'bg-mist'][index] ?? 'bg-mist';
+}
+
+/** Header strip showing the tank's headline counts as telemetry readouts. */
 export function StatsHeader({ stats, loading }: Props) {
   if (loading || !stats) {
     return (
       <div className="grid grid-cols-3 gap-3">
         {Array.from({ length: 3 }).map((_, i) => (
-          <div key={i} className="h-20 animate-pulse rounded-xl bg-slate-200" />
+          <div
+            key={i}
+            className="h-24 animate-pulse rounded-md border border-hairline bg-surface motion-reduce:animate-none"
+          />
         ))}
       </div>
     );
   }
 
-  const cards = [
+  const sources = topSources(stats);
+  const totalFromSources = sources.reduce((sum, s) => sum + s.count, 0) || 1;
+
+  const readouts = [
     {
-      label: 'Open Roles',
+      label: 'Open roles',
       value: stats.total,
-      tone: 'bg-white',
+      note: null,
+      alert: false,
+      extra: (
+        <>
+          <div className="mt-2 flex h-1 overflow-hidden rounded-sm" aria-hidden="true">
+            {sources.map((s, i) => (
+              <span
+                key={s.key}
+                className={sourceColor(i)}
+                style={{ width: `${(s.count / totalFromSources) * 100}%` }}
+              />
+            ))}
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs text-mist">
+            {sources.map((s, i) => (
+              <span key={s.key} className="inline-flex items-center gap-1.5">
+                <span
+                  className={`inline-block h-1.5 w-1.5 rounded-[2px] ${sourceColor(i)}`}
+                  aria-hidden="true"
+                />
+                {s.label.toLowerCase()} {s.count}
+              </span>
+            ))}
+          </div>
+        </>
+      ),
     },
     {
-      label: 'New Since Visit',
+      label: 'New since visit',
       value: stats.newSinceLastVisit,
-      tone: stats.newSinceLastVisit > 0 ? 'bg-new_badge-bg text-new_badge-text' : 'bg-white',
+      note: 'awaiting review',
+      alert: stats.newSinceLastVisit > 0,
+      extra: null,
     },
     {
-      label: 'WA Watchlist Employers',
+      label: 'WA watchlist',
       value: stats.targetCompanyCount,
-      tone: 'bg-white',
+      note: 'employers tracked statewide',
+      alert: false,
+      extra: null,
     },
   ];
 
   return (
     <div className="grid grid-cols-3 gap-3">
-      {cards.map((c) => (
-        <div key={c.label} className={`rounded-xl p-4 shadow-sm ring-1 ring-slate-200 ${c.tone}`}>
-          <div className="text-2xl font-bold tabular-nums">{c.value}</div>
-          <div className="mt-0.5 text-xs font-medium uppercase tracking-wide opacity-75">
-            {c.label}
+      {readouts.map((r) => (
+        <div key={r.label} className="tick-panel rounded-md border border-hairline bg-surface p-4">
+          <span className="eyebrow">{r.label}</span>
+          <div
+            className={`mt-1 font-mono text-3xl font-semibold leading-tight tracking-tight tabular-nums ${
+              r.alert ? 'text-attn' : 'text-ink'
+            }`}
+          >
+            {r.value}
           </div>
+          {r.extra}
+          {r.note && <div className="mt-0.5 text-xs text-mist">{r.note}</div>}
         </div>
       ))}
     </div>

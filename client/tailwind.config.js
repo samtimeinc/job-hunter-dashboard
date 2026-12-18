@@ -4,15 +4,54 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Status palette — matches the tracker states.
-        to_apply: { bg: '#fef3c7', text: '#92400e', dot: '#f59e0b' },
-        applied: { bg: '#dbeafe', text: '#1e3a8a', dot: '#3b82f6' },
-        interviewing: { bg: '#dcfce7', text: '#166534', dot: '#22c55e' },
-        new_badge: { bg: '#fee2e2', text: '#991b1b', dot: '#ef4444' },
+        // Night Ops Console palette — single source of truth lives as RGB
+        // channel triplets in :root (client/src/index.css) so plain-CSS
+        // pseudo-elements (.tick-panel) share the exact same values.
+        canvas: 'rgb(var(--c-canvas) / <alpha-value>)',
+        surface: 'rgb(var(--c-surface) / <alpha-value>)',
+        'surface-hot': 'rgb(var(--c-surface-hot) / <alpha-value>)',
+        'surface-2': 'rgb(var(--c-surface-2) / <alpha-value>)',
+        ink: {
+          DEFAULT: 'rgb(var(--c-ink) / <alpha-value>)',
+          dim: 'rgb(var(--c-ink-dim) / <alpha-value>)',
+        },
+        mist: 'rgb(var(--c-mist) / <alpha-value>)',
+        hairline: {
+          DEFAULT: 'rgb(var(--c-hairline) / 0.09)',
+          strong: 'rgb(var(--c-hairline) / 0.22)',
+          hot: 'rgb(var(--c-hairline) / 0.4)',
+        },
+        accent: {
+          DEFAULT: 'rgb(var(--c-accent) / <alpha-value>)',
+          bright: 'rgb(var(--c-accent-bright) / <alpha-value>)',
+          ink: 'rgb(var(--c-accent-ink) / <alpha-value>)',
+          tint: 'rgb(var(--c-accent) / 0.08)',
+        },
+        // Semantics, named by purpose: ok = restore/watchlist, attn =
+        // attention (NEW, new-since-visit), alarm = closing urgency/errors.
+        ok: 'rgb(var(--c-ok) / <alpha-value>)',
+        attn: 'rgb(var(--c-attn) / <alpha-value>)',
+        alarm: 'rgb(var(--c-alarm) / <alpha-value>)',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        mono: ['ui-monospace', 'SFMono-Regular', 'monospace'],
+        sans: [
+          'Inter',
+          'Segoe UI Variable Text',
+          'Segoe UI',
+          'system-ui',
+          '-apple-system',
+          'Helvetica Neue',
+          'Arial',
+          'sans-serif',
+        ],
+        mono: [
+          '"Cascadia Mono"',
+          '"JetBrains Mono"',
+          '"SF Mono"',
+          'Consolas',
+          '"Liberation Mono"',
+          'monospace',
+        ],
       },
     },
   },

@@ -14,7 +14,7 @@ const FORMATTER = new Intl.NumberFormat('en-US', {
 /** Shows the posted salary band or "N/A" per the agreed rule. */
 export function Salary({ min, max, currency, period }: Props) {
   if (min == null && max == null) {
-    return <span className="text-slate-400">N/A</span>;
+    return <span className="text-mist">N/A</span>;
   }
   const suffix = period === 'hour' ? '/hr' : period === 'year' ? '/yr' : '';
   const converted = currency && currency !== 'USD' ? `${currency} ` : '';
@@ -23,7 +23,7 @@ export function Salary({ min, max, currency, period }: Props) {
     .map((v) => FORMATTER.format(v))
     .join(' – ');
   return (
-    <span className="font-mono text-xs text-slate-700">
+    <span className="font-mono text-xs text-ink-dim">
       {converted}
       {range}
       {suffix}

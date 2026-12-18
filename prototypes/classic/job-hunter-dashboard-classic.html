@@ -1,0 +1,1004 @@
+<!doctype html>
+<html lang="en" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Hunt Dashboard — Classic (The Ledger)</title>
+<style>
+  /* ============================================================
+     DIRECTION A — CLASSIC / "The Ledger"
+     Ink on cream. One accent (ledger navy). Claret = red pencil,
+     reserved for urgency. Serif voice, ruled-table grid.
+     ============================================================ */
+  :root {
+    /* neutrals */
+    --bg: #f4f0e6;
+    --surface: #fcfaf4;
+    --surface-2: #ece6d6;
+    --fg: #26251f;
+    --muted: #6b675a;
+    --border: #d8d1bf;
+    --border-strong: #8f8a7a;
+    /* one accent + semantics */
+    --accent: #1e3a5f;          /* ledger navy */
+    --accent-soft: #dfe3ea;
+    --success: #3d6a4e;         /* forest */
+    --warn: #8a6410;            /* amber ink */
+    --danger: #a02c2c;          /* claret — the red pencil */
+    --danger-soft: #f0ddd3;
+    /* type */
+    --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, 'Times New Roman', serif;
+    --font-body: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+    --font-ui: 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    /* shape */
+    --radius: 2px;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  ::selection { background: var(--accent-soft); }
+  a { color: inherit; }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
+  svg.icon { width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.5; fill: none;
+             stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; }
+
+  /* ---------- chrome primitives ---------- */
+  .wrap { max-width: 76rem; margin: 0 auto; padding: 0 1.5rem; }
+
+  .caps {
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .btn {
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 0.5rem 0.95rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-strong);
+    color: var(--fg);
+    background: transparent;
+    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  }
+  .btn:hover { background: var(--surface-2); border-color: var(--fg); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+  .btn-primary:hover { background: #16304f; border-color: #16304f; }
+  .btn-danger { background: var(--danger); border-color: var(--danger); color: var(--surface); }
+  .btn-danger:hover { background: #862222; border-color: #862222; }
+
+  /* ---------- masthead ---------- */
+  .masthead { background: var(--bg); }
+  .masthead-row {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 1rem; padding: 1.6rem 0 0.9rem;
+  }
+  .brand h1 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 2.1rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.05;
+  }
+  .masthead-actions { display: flex; gap: 0.5rem; flex-shrink: 0; }
+  .dateline {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
+    padding: 0.45rem 0;
+    border-top: 1px solid var(--border-strong);
+    font-family: var(--font-ui);
+    font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+  }
+  .dateline .scan-note { font-family: var(--font-body); font-style: italic; text-transform: none;
+                         letter-spacing: 0; font-size: 12.5px; }
+  .masthead-rule { border-bottom: 3px double var(--fg); }
+
+  /* ---------- KPI ledger band ---------- */
+  .kpi-band {
+    margin-top: 1.25rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    display: grid; grid-template-columns: repeat(3, 1fr);
+  }
+  .kpi { padding: 1rem 1.35rem 0.95rem; }
+  .kpi + .kpi { border-left: 1px solid var(--border); }
+  .kpi .caps { color: var(--muted); display: block; }
+  .kpi b {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 1.9rem; font-weight: 600; line-height: 1.15;
+    font-variant-numeric: lining-nums;
+    margin-top: 0.1rem;
+  }
+  .kpi.alert b { color: var(--danger); }
+  .kpi i { display: block; font-size: 12.5px; font-style: italic; color: var(--muted); }
+
+  /* ---------- new-roles banner ---------- */
+  .banner {
+    margin-top: 1rem;
+    display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+    background: var(--danger-soft);
+    border: 1px solid var(--danger);
+    border-radius: var(--radius);
+    padding: 0.6rem 1rem;
+  }
+  .banner p { margin: 0; font-size: 14px; }
+  .banner .caps { color: var(--danger); }
+  .linklike {
+    font-family: var(--font-ui); font-size: 12px; font-weight: 600;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--accent); text-decoration: underline; text-underline-offset: 3px;
+  }
+  .linklike:hover { color: #16304f; }
+
+  /* ---------- section tabs (newspaper sections) ---------- */
+  .tabbar {
+    margin-top: 1.4rem;
+    display: flex; gap: 1.4rem;
+    border-bottom: 1px solid var(--border-strong);
+    overflow-x: auto;
+  }
+  .tab {
+    font-family: var(--font-ui);
+    font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--muted);
+    padding: 0.55rem 0.1rem 0.6rem;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    white-space: nowrap;
+    transition: color 160ms ease, border-color 160ms ease;
+  }
+  .tab:hover { color: var(--fg); }
+  .tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+  .tab .count { color: var(--muted); font-weight: 400; margin-left: 0.3rem; }
+
+  .section-head {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
+    margin: 1.3rem 0 0.8rem;
+  }
+  .section-head h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.2rem; font-weight: 600; letter-spacing: -0.01em;
+  }
+  .section-head .sub { font-family: var(--font-ui); font-size: 12px; color: var(--muted); text-align: right; }
+
+  /* ---------- ruled-table job grid ---------- */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-top: 1px solid var(--border-strong);
+    border-left: 1px solid var(--border-strong);
+    background: var(--surface);
+  }
+  .grid > .job, .states > .state-cell { min-width: 0; }
+  .job {
+    position: relative;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    padding: 1.05rem 1.1rem 0.9rem;
+    min-height: 12.5rem;
+    display: flex; flex-direction: column; gap: 0.45rem;
+    overflow: hidden;
+    transition: background-color 160ms ease;
+  }
+  .job:hover { background: #f7f3e9; }
+
+  .job-top { display: flex; align-items: flex-start; gap: 0.5rem; }
+  .job-title { margin: 0; flex: 1; font-size: 14.5px; font-weight: 600; line-height: 1.4; }
+  .job-title a { text-decoration: none; }
+  .job-title a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
+  .fit {
+    display: inline-flex; align-items: baseline; gap: 0.3rem;
+    font-family: var(--font-display); color: var(--accent);
+    border-bottom: 1px solid var(--accent);
+    padding-bottom: 1px;
+    flex-shrink: 0; margin-top: 1px;
+  }
+  .fit b { font-size: 15px; font-weight: 700; font-variant-numeric: lining-nums; }
+  .fit i { font-family: var(--font-ui); font-style: normal; font-size: 12px; letter-spacing: 0.08em;
+           text-transform: uppercase; color: var(--muted); }
+
+  .ghost {
+    flex-shrink: 0; padding: 0.25rem; border-radius: var(--radius); color: var(--muted);
+    transition: color 160ms ease, background-color 160ms ease;
+  }
+  .ghost:hover { color: var(--fg); background: var(--surface-2); }
+  .ghost.restore { color: var(--success); }
+
+  .company { margin: 0; font-size: 13px; color: var(--fg); }
+  .company .sen { color: var(--muted); font-style: italic; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .chip {
+    font-family: var(--font-ui);
+    font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.15rem 0.45rem;
+    max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .chip.loc { color: var(--fg); border-color: var(--border-strong); }
+  .chip.watch { color: var(--success); border-color: var(--success); }
+
+  .pay-row {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  .pay { font-size: 13px; }
+  .pay .per { color: var(--muted); font-size: 12px; }
+  .pay .na { color: var(--muted); }
+  .src { font-family: var(--font-ui); font-size: 12px; letter-spacing: 0.05em;
+         text-transform: uppercase; color: var(--muted); }
+
+  .foot {
+    margin-top: auto; padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem;
+    font-size: 12px; color: var(--muted);
+  }
+  .foot .posted { font-style: italic; }
+  .close-none { font-style: italic; }
+  .close-backfill { font-family: var(--font-ui); font-size: 12px; letter-spacing: 0.05em;
+                    text-transform: uppercase; }
+  .close-soon { color: var(--danger); font-weight: 700; }
+  .newtag {
+    font-family: var(--font-ui);
+    font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--danger);
+    border: 1px solid var(--danger);
+    border-radius: var(--radius);
+    padding: 0.1rem 0.35rem;
+  }
+
+  /* ---------- in-card confirm (signature interaction) ---------- */
+  .confirm {
+    position: absolute; inset: 0;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; justify-content: center; gap: 0.6rem;
+    padding: 1.1rem 1.2rem;
+    transform: translateX(101%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 280ms ease, visibility 0s 280ms;
+  }
+  .job.confirming .confirm { transform: translateX(0); visibility: visible; pointer-events: auto; transition: transform 280ms ease; }
+  .confirm p { margin: 0; font-family: var(--font-display); font-size: 15px; font-weight: 600; }
+  .confirm .row { display: flex; gap: 0.5rem; }
+  @media (prefers-reduced-motion: reduce) {
+    .confirm { transition: none; }
+    .job.confirming .confirm { transform: none; }
+    .job.confirming > *:not(.confirm) { visibility: hidden; }
+  }
+  .job.confirming > .job-top, .job.confirming > .company, .job.confirming > .chips,
+  .job.confirming > .pay-row, .job.confirming > .foot { visibility: hidden; }
+
+  /* ---------- state previews ---------- */
+  .states-head { margin: 2.2rem 0 0.8rem; }
+  .states {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .state-cell { padding: 1rem 1.1rem; min-height: 8.5rem; }
+  .state-cell + .state-cell { border-left: 1px solid var(--border); }
+  .state-cell .caps { color: var(--muted); display: block; margin-bottom: 0.6rem; }
+  .skel { background: var(--surface-2); border-radius: var(--radius); animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+  @media (prefers-reduced-motion: reduce) { .skel { animation: none; opacity: 0.6; } }
+  .empty-copy h3 { margin: 0.2rem 0; font-family: var(--font-display); font-size: 15px; }
+  .empty-copy p { margin: 0 0 0.6rem; font-size: 13px; color: var(--muted); font-style: italic; }
+  .err h3 { margin: 0.2rem 0; font-family: var(--font-display); font-size: 15px; color: var(--danger); }
+  .err p { margin: 0 0 0.6rem; font-size: 13px; color: var(--muted); }
+  .edge-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.6rem 0.7rem; }
+  .edge-card .job-title { font-size: 14px; }
+  .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  /* ---------- footnote ---------- */
+  .foot-note { margin: 1.6rem 0 2.4rem; font-size: 14px; font-style: italic; color: var(--muted); }
+
+  /* ---------- settings dialog ---------- */
+  dialog.settings {
+    border: 1px solid var(--fg);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--fg);
+    padding: 0;
+    max-width: 30rem; width: calc(100% - 2rem);
+  }
+  dialog.settings::backdrop { background: rgba(38, 37, 31, 0.45); }
+  .dlg-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 0.9rem 1.2rem;
+    border-bottom: 3px double var(--fg);
+  }
+  .dlg-head h2 { margin: 0; font-family: var(--font-display); font-size: 1.15rem; }
+  .dlg-body { padding: 1.1rem 1.2rem 1.3rem; }
+  .dlg-body section + section { margin-top: 1.1rem; }
+  .dlg-body .caps { color: var(--muted); display: block; margin-bottom: 0.45rem; }
+  .pillrow { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .pill {
+    font-family: var(--font-ui); font-size: 11px; letter-spacing: 0.05em;
+    border: 1px solid var(--border-strong); border-radius: var(--radius);
+    padding: 0.25rem 0.55rem; display: inline-flex; align-items: center; gap: 0.4rem;
+  }
+  .pill button { padding: 0; line-height: 1; color: var(--muted); }
+  .pill button:hover { color: var(--danger); }
+  .kw-note { font-size: 13px; font-style: italic; color: var(--muted); margin: 0; }
+  .dlg-foot { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0 1.2rem 1.2rem; }
+
+  /* ---------- toast ---------- */
+  .toast {
+    position: fixed; left: 50%; bottom: 1.4rem; transform: translate(-50%, 0.6rem);
+    background: var(--fg); color: var(--bg);
+    font-family: var(--font-ui); font-size: 12.5px; letter-spacing: 0.02em;
+    padding: 0.55rem 1rem; border-radius: var(--radius);
+    opacity: 0; pointer-events: none;
+    transition: opacity 200ms ease, transform 200ms ease;
+    max-width: min(90vw, 34rem); text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ---------- responsive ---------- */
+  @media (max-width: 1024px) { .grid, .states { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 720px) {
+    .kpi-band { grid-template-columns: 1fr; }
+    .kpi + .kpi { border-left: none; border-top: 1px solid var(--border); }
+    .masthead-row { flex-direction: column; align-items: flex-start; }
+    .section-head { flex-direction: column; gap: 0.2rem; }
+    .section-head .sub { text-align: left; }
+  }
+  @media (max-width: 560px) { .grid, .states { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></symbol>
+    <symbol id="i-broom" viewBox="0 0 24 24"><path d="M13.5 3.5 9 8"/><path d="m9 8 7 7"/><path d="M9 8 4.5 12.5c2.5 3 6.5 4.5 9.5 4L16 15c.7-2.5-.5-5.5-3-7z" fill="none"/><path d="M7 14.5 5 20M10.5 15.8 9 20.5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3.5V8h-4.5"/></symbol>
+    <symbol id="i-restore" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.34-5.66"/><path d="M4 3.5V8h4.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.4-6.5-10.2A6.5 6.5 0 0 1 12 4.3a6.5 6.5 0 0 1 6.5 6.5C18.5 15.6 12 21 12 21z"/><circle cx="12" cy="10.8" r="2.2"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 20h18.4z"/><path d="M12 10.2v4M12 16.8v.2"/></symbol>
+  </defs>
+</svg>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="masthead-row">
+      <div class="brand">
+        <h1>Job Hunt Dashboard</h1>
+      </div>
+      <div class="masthead-actions">
+        <button class="btn">
+          <svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg> Settings
+        </button>
+        <button class="btn" data-demo="Mockup only — no cleanup ran against the tank.">
+          <svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg> Cleanup
+        </button>
+        <button class="btn btn-primary" data-demo="Mockup only — no scan was triggered.">
+          <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg> Refresh now
+        </button>
+      </div>
+    </div>
+    <div class="dateline">
+      <span>Wednesday, 17 December 2026</span>
+      <span class="scan-note">Nightly harvest 20:00 UTC &mdash; Adzuna &middot; Active Jobs &middot; USAJOBS &middot; Amazon</span>
+    </div>
+    <div class="masthead-rule"></div>
+  </div>
+</header>
+
+<main class="wrap" data-od-id="main">
+  <section class="kpi-band" data-od-id="kpis" aria-label="Tank summary">
+    <div class="kpi">
+      <span class="caps">Open roles</span>
+      <b>45</b>
+      <i>across three live sources</i>
+    </div>
+    <div class="kpi alert">
+      <span class="caps">New since visit</span>
+      <b>45</b>
+      <i>unreviewed by you</i>
+    </div>
+    <div class="kpi">
+      <span class="caps">WA watchlist</span>
+      <b>15</b>
+      <i>employers tracked statewide</i>
+    </div>
+  </section>
+
+  <div class="banner" id="new-banner" data-od-id="new-banner" role="status">
+    <p><span class="caps">Fresh stock</span>&nbsp;&nbsp;45 new roles since your last visit.</p>
+    <button class="linklike" id="mark-seen">Mark all seen</button>
+  </div>
+
+  <nav class="tabbar" role="tablist" aria-label="Job views" data-od-id="tabs">
+    <button class="tab" id="tab-best" role="tab" aria-selected="true" aria-controls="panel-best">Best fits</button>
+    <button class="tab" id="tab-closing" role="tab" aria-selected="false" aria-controls="panel-closing" tabindex="-1">Closing soon</button>
+    <button class="tab" id="tab-hidden" role="tab" aria-selected="false" aria-controls="panel-hidden" tabindex="-1">Hidden <span class="count">(9)</span></button>
+  </nav>
+
+  <!-- ============ BEST FITS ============ -->
+  <section id="panel-best" role="tabpanel" aria-labelledby="tab-best" data-od-id="panel-best">
+    <div class="section-head">
+      <h2>Best fits</h2>
+      <span class="sub">Scored on harvest criteria &mdash; no close dates yet, ranked by fit</span>
+    </div>
+    <div class="grid">
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="https://www.adzuna.com/details/5993301018" target="_blank" rel="noopener">IT Support Technician</a></h3>
+          <span class="fit" title="Harvest-criteria score"><b>18</b><i>fit</i></span>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">SpaceX</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Redmond, King County</span>
+          <span class="chip">Entry</span>
+        </div>
+        <div class="pay-row"><span class="pay">$74,880 &ndash; $87,360<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 10 days ago</span><span class="close-none">no close date</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">Desktop Support Technician &ndash; Win11</a></h3>
+          <span class="fit" title="Harvest-criteria score"><b>18</b><i>fit</i></span>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">TEKsystems</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> International, King County</span>
+          <span class="chip">Entry</span>
+        </div>
+        <div class="pay-row"><span class="pay">$98,920<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 29 days ago</span><span class="close-none">no close date</span><span class="newtag">New</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">IT Support Technician</a></h3>
+          <span class="fit" title="Harvest-criteria score"><b>18</b><i>fit</i></span>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">TEKsystems c/o Allegis Group</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Mukilteo, Snohomish County</span>
+          <span class="chip">Entry</span>
+        </div>
+        <div class="pay-row"><span class="pay">$87,259<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 9 days ago</span><span class="close-none">no close date</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">IT Support Technician</a></h3>
+          <span class="fit" title="Harvest-criteria score"><b>18</b><i>fit</i></span>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">SpaceX</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Redmond, King County</span>
+          <span class="chip">Entry</span>
+        </div>
+        <div class="pay-row"><span class="pay">$107,617<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 11 days ago</span><span class="close-none">no close date</span><span class="newtag">New</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">Desktop Support Technician</a></h3>
+          <span class="fit" title="Harvest-criteria score"><b>18</b><i>fit</i></span>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">TEKsystems c/o Allegis Group</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Mukilteo, Snohomish County</span>
+          <span class="chip">Entry</span>
+        </div>
+        <div class="pay-row"><span class="pay">$95,161<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 9 days ago</span><span class="close-none">no close date</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">Help Desk / Desktop Support Analyst</a></h3>
+          <span class="fit" title="Harvest-criteria score"><b>18</b><i>fit</i></span>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">Robert Half</p>
+        <div class="chips">
+          <span class="chip">Remote</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> International, King County</span>
+          <span class="chip">Entry</span>
+        </div>
+        <div class="pay-row"><span class="pay">$58,452<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 8 days ago</span><span class="close-none">no close date</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">IT Support Technician</a></h3>
+          <span class="fit" title="Harvest-criteria score"><b>16</b><i>fit</i></span>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">Electroimpact Inc</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Mukilteo, Snohomish County</span>
+          <span class="chip">Entry</span>
+        </div>
+        <div class="pay-row"><span class="pay">$56,160 &ndash; $66,560<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 2 months ago</span><span class="close-none">no close date</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">Systems Administrator</a></h3>
+          <span class="fit" title="Harvest-criteria score"><b>16</b><i>fit</i></span>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">TEKsystems</p>
+        <div class="chips">
+          <span class="chip">Hybrid</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Mukilteo, Snohomish County</span>
+          <span class="chip">Entry</span>
+        </div>
+        <div class="pay-row"><span class="pay">$156,392<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 7 days ago</span><span class="close-none">no close date</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- ============ CLOSING SOON ============ -->
+  <section id="panel-closing" role="tabpanel" aria-labelledby="tab-closing" hidden data-od-id="panel-closing">
+    <div class="section-head">
+      <h2>Closing soon</h2>
+      <span class="sub">Closest published close date first &mdash; honest &ldquo;longest posted&rdquo; backfill, never a fake deadline</span>
+    </div>
+    <div class="grid">
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title clamp2"><a href="#" target="_blank" rel="noopener">Information Technology Specialist (Systems Administration)</a></h3>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">U.S. Pacific Fleet</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Bremerton, Washington</span>
+        </div>
+        <div class="pay-row"><span class="pay"><span class="na">Salary not listed</span></span><span class="src">USAJOBS</span></div>
+        <div class="foot"><span class="posted">Posted 9 days ago</span><span class="close-soon">Closes Dec 18</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">MyChart Service Desk Agent, Team 2</a></h3>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">Computer Task Group, Inc</p>
+        <div class="chips">
+          <span class="chip">Remote</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> United States</span>
+        </div>
+        <div class="pay-row"><span class="pay"><span class="na">Salary not listed</span></span><span class="src">Active Jobs</span></div>
+        <div class="foot"><span class="posted">Posted 8 days ago</span><span class="close-soon">Closes Jan 9</span><span class="newtag">New</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">IT Help Desk Support &ndash; Level I (MSP)</a></h3>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">K2 Staffing</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Renton, King County</span>
+        </div>
+        <div class="pay-row"><span class="pay">$49,033<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 16 months ago</span><span class="close-backfill">Longest posted</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title clamp2"><a href="#" target="_blank" rel="noopener">Help Desk / Computer Support Technician 2</a></h3>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">Triplenet Technologies</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Seattle, King County</span>
+        </div>
+        <div class="pay-row"><span class="pay">$52,000<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 5 months ago</span><span class="close-backfill">Longest posted</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">IT Network Infrastructure Technician</a></h3>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">SpaceX</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Redmond, King County</span>
+        </div>
+        <div class="pay-row"><span class="pay">$101,853<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 3 months ago</span><span class="close-backfill">Longest posted</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title clamp2"><a href="#" target="_blank" rel="noopener">Network Computer Support Technician</a></h3>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">General Dynamics Information Technology</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> McChord AFB, Pierce County</span>
+        </div>
+        <div class="pay-row"><span class="pay">$60,073<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 2 months ago</span><span class="close-backfill">Longest posted</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">IT Support Technician</a></h3>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">Electroimpact Inc</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Mukilteo, Snohomish County</span>
+        </div>
+        <div class="pay-row"><span class="pay">$56,160 &ndash; $66,560<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 2 months ago</span><span class="close-backfill">Longest posted</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">Technician</a></h3>
+          <button class="ghost act-toggle" aria-label="Hide this job"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <p class="company">HelloTech</p>
+        <div class="chips">
+          <span class="chip">Remote</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Ault Field, Island County</span>
+        </div>
+        <div class="pay-row"><span class="pay">$45,760 &ndash; $72,800<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Posted 2 months ago</span><span class="close-backfill">Longest posted</span></div>
+        <div class="confirm" role="group" aria-label="Confirm hide">
+          <p>Hide this job?</p>
+          <div class="row"><button class="btn btn-danger confirm-do">Hide</button><button class="btn confirm-cancel">Keep</button></div>
+        </div>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- ============ HIDDEN ============ -->
+  <section id="panel-hidden" role="tabpanel" aria-labelledby="tab-hidden" hidden data-od-id="panel-hidden">
+    <div class="section-head">
+      <h2>Hidden</h2>
+      <span class="sub">Most recently hidden first &mdash; restore anything misfiled; rows hard-delete at the weekly cleanup</span>
+    </div>
+    <div class="grid">
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title clamp2"><a href="#" target="_blank" rel="noopener">Chief Nurse &ndash; Legacy VISN 1 Clinical Contact Center</a></h3>
+          <button class="ghost restore act-toggle" aria-label="Restore this job"><svg class="icon" aria-hidden="true"><use href="#i-restore"/></svg></button>
+        </div>
+        <p class="company">Veterans Health Administration</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Anywhere in the U.S. (remote)</span>
+        </div>
+        <div class="pay-row"><span class="pay"><span class="na">Salary not listed</span></span><span class="src">USAJOBS</span></div>
+        <div class="foot"><span class="posted">Hidden today</span><span class="close-none">closes Dec 29</span></div>
+        <div class="confirm" role="group" aria-label="Confirm restore">
+          <p>Restore this job?</p>
+          <div class="row"><button class="btn btn-primary confirm-do">Restore</button><button class="btn confirm-cancel">Keep hidden</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">Biomedical Equipment Support Specialist</a></h3>
+          <button class="ghost restore act-toggle" aria-label="Restore this job"><svg class="icon" aria-hidden="true"><use href="#i-restore"/></svg></button>
+        </div>
+        <p class="company">Veterans Health Administration</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Seattle, Washington</span>
+        </div>
+        <div class="pay-row"><span class="pay"><span class="na">Salary not listed</span></span><span class="src">USAJOBS</span></div>
+        <div class="foot"><span class="posted">Hidden 6 days ago</span><span class="close-soon">Closes Dec 18</span></div>
+        <div class="confirm" role="group" aria-label="Confirm restore">
+          <p>Restore this job?</p>
+          <div class="row"><button class="btn btn-primary confirm-do">Restore</button><button class="btn confirm-cancel">Keep hidden</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">Pharmacy Technician</a></h3>
+          <button class="ghost restore act-toggle" aria-label="Restore this job"><svg class="icon" aria-hidden="true"><use href="#i-restore"/></svg></button>
+        </div>
+        <p class="company">Veterans Health Administration</p>
+        <div class="chips">
+          <span class="chip">Mode unknown</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Anywhere in the U.S. (remote)</span>
+        </div>
+        <div class="pay-row"><span class="pay"><span class="na">Salary not listed</span></span><span class="src">USAJOBS</span></div>
+        <div class="foot"><span class="posted">Hidden 3 days ago</span><span class="close-none">closes Dec 21</span></div>
+        <div class="confirm" role="group" aria-label="Confirm restore">
+          <p>Restore this job?</p>
+          <div class="row"><button class="btn btn-primary confirm-do">Restore</button><button class="btn confirm-cancel">Keep hidden</button></div>
+        </div>
+      </article>
+
+      <article class="job">
+        <div class="job-top">
+          <h3 class="job-title"><a href="#" target="_blank" rel="noopener">Deskside Support Technician</a></h3>
+          <button class="ghost restore act-toggle" aria-label="Restore this job"><svg class="icon" aria-hidden="true"><use href="#i-restore"/></svg></button>
+        </div>
+        <p class="company">SAIC</p>
+        <div class="chips">
+          <span class="chip">Remote</span>
+          <span class="chip loc"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg> Mount Rainier, Prince George&rsquo;s County</span>
+        </div>
+        <div class="pay-row"><span class="pay">$77,388<span class="per">/yr</span></span><span class="src">Adzuna</span></div>
+        <div class="foot"><span class="posted">Hidden 8 days ago</span><span class="close-none">no close date</span></div>
+        <div class="confirm" role="group" aria-label="Confirm restore">
+          <p>Restore this job?</p>
+          <div class="row"><button class="btn btn-primary confirm-do">Restore</button><button class="btn confirm-cancel">Keep hidden</button></div>
+        </div>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- ============ STATE PREVIEWS ============ -->
+  <div class="section-head states-head" data-od-id="states">
+    <h2>System states</h2>
+    <span class="sub">Every surface ships all five states &mdash; four shown here, populated above</span>
+  </div>
+  <div class="states">
+    <div class="state-cell">
+      <span class="caps">Loading</span>
+      <div class="skel" style="height:0.85rem;width:75%"></div>
+      <div style="height:0.55rem"></div>
+      <div class="skel" style="height:0.7rem;width:55%"></div>
+      <div style="height:0.55rem"></div>
+      <div class="skel" style="height:0.7rem;width:65%"></div>
+      <div style="height:0.55rem"></div>
+      <div class="skel" style="height:0.7rem;width:40%"></div>
+    </div>
+    <div class="state-cell empty-copy">
+      <span class="caps">Empty</span>
+      <h3>No roles cleared the filter.</h3>
+      <p>The tank came back with nothing. Run a scan, or loosen a keyword in Settings.</p>
+      <button class="linklike" data-demo="Mockup only — no scan was triggered.">Refresh now</button>
+    </div>
+    <div class="state-cell err">
+      <span class="caps">Error</span>
+      <h3>Couldn&rsquo;t reach the tank.</h3>
+      <p>The panels API is unreachable &mdash; check your connection or the Neon status page.</p>
+      <button class="btn" style="margin-top:0.3rem">Retry</button>
+    </div>
+    <div class="state-cell">
+      <span class="caps">Edge</span>
+      <div class="edge-card">
+        <h3 class="job-title clamp2" title="Senior DevOps &amp; Platform Automation Engineer (Contract-to-Hire, W2 Only) — Bellevue Hub">Senior DevOps &amp; Platform Automation Engineer (Contract-to-Hire, W2 Only) &mdash; Bellevue Hub</h3>
+        <div style="height:0.5rem"></div>
+        <span class="chip loc" title="Somewhere Very Long, Outlying District of a County, Washington" style="max-width:100%; display:inline-block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">Somewhere Very Long, Outlying District of a County, Washington</span>
+      </div>
+    </div>
+  </div>
+
+  <p class="foot-note">Design mockup &mdash; rows are a live snapshot of the tank (fetched 17 Dec 2026), truncated to eight cards per tab; the dashboard renders sixteen. Controls marked in the footer of each action only simulate their write.</p>
+</main>
+
+<dialog class="settings" id="settings" aria-labelledby="settings-title">
+  <div class="dlg-head">
+    <h2 id="settings-title">Settings</h2>
+    <button class="ghost" id="settings-close" aria-label="Close settings"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="dlg-body">
+    <section>
+      <span class="caps">Harvest locations</span>
+      <div class="pillrow">
+        <span class="pill">Washington <button aria-label="Remove Washington">&times;</button></span>
+        <span class="pill">Remote <button aria-label="Remove Remote">&times;</button></span>
+      </div>
+    </section>
+    <section>
+      <span class="caps">Harvest keywords</span>
+      <p class="kw-note">17 role families, led by QA automation and SDET &mdash; the first six feed the JSearch adapter.</p>
+    </section>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn confirm-cancel2" id="settings-cancel">Cancel</button>
+    <button class="btn btn-primary" data-demo="Mockup only — settings were not saved.">Save</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 3200);
+  }
+
+  /* demo-gated writes */
+  Array.prototype.forEach.call(document.querySelectorAll('[data-demo]'), function (b) {
+    b.addEventListener('click', function () { toast(b.getAttribute('data-demo')); });
+  });
+
+  /* tabs, ARIA APG pattern */
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
+  function selectTab(tab) {
+    tabs.forEach(function (t) {
+      var on = t === tab;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    });
+    tab.focus();
+  }
+  tabs.forEach(function (t, i) {
+    t.addEventListener('click', function () { selectTab(t); });
+    t.addEventListener('keydown', function (e) {
+      var dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!dir) return;
+      e.preventDefault();
+      selectTab(tabs[(i + dir + tabs.length) % tabs.length]);
+    });
+  });
+
+  /* in-card slide-in confirm */
+  Array.prototype.forEach.call(document.querySelectorAll('.job'), function (card) {
+    var toggle = card.querySelector('.act-toggle');
+    var panel = card.querySelector('.confirm');
+    if (!toggle || !panel) return;
+    var verb = card.querySelector('.confirm-do').textContent.toLowerCase();
+    toggle.addEventListener('click', function () {
+      card.classList.add('confirming');
+      panel.querySelector('.confirm-do').focus();
+    });
+    panel.querySelector('.confirm-cancel').addEventListener('click', function () {
+      card.classList.remove('confirming');
+      toggle.focus();
+    });
+    panel.querySelector('.confirm-do').addEventListener('click', function () {
+      card.classList.remove('confirming');
+      toast('Mockup only — the ' + verb + ' was not written to the tank.');
+    });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      Array.prototype.forEach.call(document.querySelectorAll('.job.confirming'), function (c) {
+        c.classList.remove('confirming');
+      });
+    }
+  });
+
+  /* banner */
+  var banner = document.getElementById('new-banner');
+  document.getElementById('mark-seen').addEventListener('click', function () {
+    banner.hidden = true;
+    toast('Mockup only — no acknowledged stamp was written.');
+  });
+
+  /* settings dialog */
+  var dlg = document.getElementById('settings');
+  document.querySelector('[data-demo].btn, .masthead-actions .btn').blur; /* no-op guard */
+  Array.prototype.forEach.call(document.querySelectorAll('.masthead-actions .btn'), function (b) {
+    if (b.textContent.indexOf('Settings') !== -1) b.addEventListener('click', function () { dlg.showModal(); });
+  });
+  document.getElementById('settings-close').addEventListener('click', function () { dlg.close(); });
+  document.getElementById('settings-cancel').addEventListener('click', function () { dlg.close(); });
+})();
+</script>
+</body>
+</html>

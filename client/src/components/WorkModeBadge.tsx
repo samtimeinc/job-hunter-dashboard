@@ -5,19 +5,16 @@ interface Props {
 }
 
 const LABELS: Record<WorkMode, string> = {
-  remote: 'Remote',
-  hybrid: 'Hybrid',
-  onsite: 'Onsite',
+  remote: 'remote',
+  hybrid: 'hybrid',
+  onsite: 'onsite',
   unknown: '—',
 };
 
-const COLORS: Record<WorkMode, string> = {
-  remote: 'bg-emerald-100 text-emerald-800',
-  hybrid: 'bg-violet-100 text-violet-800',
-  onsite: 'bg-amber-100 text-amber-800',
-  unknown: 'bg-slate-100 text-slate-600',
-};
-
+/** Work mode is metadata, not a status — one neutral treatment for all
+ *  modes; hue stays reserved for urgency/attention semantics. */
 export function WorkModeBadge({ mode }: Props) {
-  return <span className={`chip ${COLORS[mode]}`}>{LABELS[mode]}</span>;
+  return (
+    <span className={`chip ${mode === 'unknown' ? 'text-mist' : ''}`}>{LABELS[mode]}</span>
+  );
 }
