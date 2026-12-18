@@ -162,6 +162,54 @@ const US_STATE_TOKENS: ReadonlySet<string> = new Set([
   'sc', 'sd', 'tn', 'tx', 'ut', 'vt', 'va', 'wa', 'wv', 'wi', 'wy', 'dc',
 ]);
 
+/** Full names of US states other than Washington — evidence that a location
+ *  string names somewhere else entirely ("Buckley AFB, Colorado"), no matter
+ *  which WA place-names appear in it. Word-bounded matches only. */
+const NON_WA_US_STATE_NAMES: readonly string[] = [
+  'alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado',
+  'connecticut', 'delaware', 'florida', 'georgia', 'hawaii', 'idaho',
+  'illinois', 'indiana', 'iowa', 'kansas', 'kentucky', 'louisiana', 'maine',
+  'maryland', 'massachusetts', 'michigan', 'minnesota', 'mississippi',
+  'missouri', 'montana', 'nebraska', 'nevada', 'new hampshire', 'new jersey',
+  'new mexico', 'new york', 'north carolina', 'north dakota', 'ohio',
+  'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina',
+  'south dakota', 'tennessee', 'texas', 'utah', 'vermont', 'virginia',
+  'west virginia', 'wisconsin', 'wyoming',
+];
+
+const NON_WA_STATE_NAME_RE = new RegExp(
+  `(^|[^a-z])(${NON_WA_US_STATE_NAMES.map(escapeRegex).join('|')})([^a-z]|$)`,
+);
+
+/** "City, ST" abbreviation probe — abbreviations only count right after a
+ *  comma, paren or slash, because several ('in', 'or', 'la', 'me') are common
+ *  English words and a bare standalone scan would false-fire on prose. */
+const NON_WA_STATE_ABBR = /[,(/]\s*([a-z]{2})(?=[^a-z]|$)/g;
+
+/**
+ * True when the location carries explicit US-state evidence that contradicts
+ * Washington ("Buckley AFB, Colorado" — a real 2026-12 card bug: the WA
+ * radius town "Buckley" matched the Colorado base's name). Place-name
+ * matching alone can't tell the two apart; spelled-out state names and
+ * comma-adjacent postal abbreviations can. "washington" itself is not
+ * conflict evidence, and the word traps ('in', 'or', 'la', 'me' as English
+ * words mid-sentence) don't match because abbreviations must sit directly
+ * behind a comma/paren/slash.
+ */
+export function hasNonWaUsStateEvidence(text: string): boolean {
+  const t = normalizeLocationText(text);
+  if (!t) return false;
+  const padded = ` ${t} `;
+  if (NON_WA_STATE_NAME_RE.test(padded)) return true;
+  NON_WA_STATE_ABBR.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = NON_WA_STATE_ABBR.exec(padded))) {
+    const ab = m[1];
+    if (ab && ab !== 'wa' && US_STATE_TOKENS.has(ab)) return true;
+  }
+  return false;
+}
+
 /** Well-known US metro tokens we treat as US even when the country isn't
  *  spelled out. Lets us say "Seattle" → US with confidence. Use lowercase
  *  exact-match against a normalised token (so "vancouver, wa" picks US
@@ -285,6 +333,29 @@ const AMBIGUOUS_RADIUS_NAMES: ReadonlySet<string> = new Set([
   'edgewood', // MD/NM
   'north bend', // OR/NE
   'algona', // IA
+  // 2026-12 sweep — further radius names with real out-of-state namesakes
+  // (belt-and-suspenders for bare-name strings; the structural guard is
+  // hasNonWaUsStateEvidence, which resolves state evidence over place names)
+  'bellevue', // NE/ID/…
+  'buckley', // Buckley AFB, CO — the 2026-12 card bug (town is in Pierce Co)
+  'kirkland', // QC (Canada)
+  'lacey', // Lacey Township, NJ
+  'mill creek', // CA/UT/IN/… + generic phrase
+  'parkland', // FL
+  'preston', // ID/CT/UK
+  'redmond', // OR
+  'ruston', // LA
+  'sumner', // IA/GA/MS
+]);
+
+/** Radius names so unique to Washington that they survive the state-conflict
+ *  guard — "Virginia Mason Hospital, Seattle" contains the word "virginia",
+ *  and we don't want hasNonWaUsStateEvidence to throw away the seattle
+ *  match. Keep this list truly-unique only. */
+const UNIQUE_WA_RADIUS_NAMES: ReadonlySet<string> = new Set([
+  'seattle', 'tacoma', 'tukwila', 'renton', 'puyallup', 'issaquah',
+  'sammamish', 'bothell', 'lynnwood', 'edmonds', 'mukilteo', 'bremerton',
+  'olympia', 'tumwater',
 ]);
 
 /** WA cities OUTSIDE the ~50-driving-mile Tukwila radius — on-site/hybrid
@@ -337,18 +408,23 @@ function includesToken(padded: string, token: string): boolean {
 
 /** True when the location names a place inside the ~50-driving-mile Tukwila
  *  radius. Ambiguous names (Auburn, Everett, …) require explicit WA context
- *  so we never claim "Auburn, AL" is in-target. */
+ *  so we never claim "Auburn, AL" is in-target — and any radius match
+ *  requires WA context when the string also carries non-WA state evidence
+ *  ("Buckley AFB, Colorado" must never match the Buckley, WA town token),
+ *  unless the matched name is on {@link UNIQUE_WA_RADIUS_NAMES}. */
 export function isWaRadiusLocation(text: string): boolean {
   const t = normalizeLocationText(text);
   if (!t) return false;
   const padded = ` ${t} `;
   if (DC_TOKENS.test(padded)) return false;
   const waContext = hasWaStateContext(t);
+  const stateConflict = hasNonWaUsStateEvidence(padded);
   for (const token of WA_RADIUS_TOKENS) {
     const tok = token.trim().toLowerCase();
     if (!tok || tok.startsWith('_')) continue; // blank / disabled entries
     if (!includesToken(padded, tok)) continue;
     if (AMBIGUOUS_RADIUS_NAMES.has(tok) && !waContext) continue;
+    if (stateConflict && !waContext && !UNIQUE_WA_RADIUS_NAMES.has(tok)) continue;
     return true;
   }
   return false;

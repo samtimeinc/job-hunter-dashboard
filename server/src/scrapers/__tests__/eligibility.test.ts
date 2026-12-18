@@ -6,6 +6,7 @@ import {
   isWaRadiusLocation,
   isWaOutOfRadiusLocation,
   hasWaStateContext,
+  hasNonWaUsStateEvidence,
   EXCLUDED_SENIORITY,
   ELIGIBLE_COUNTRIES,
 } from '../eligibility.js';
@@ -116,6 +117,9 @@ describe('computeLocationEligibility', () => {
     expect(computeLocationEligibility('US', 'Portland, OR', 'onsite')).toBe('ineligible');
     expect(computeLocationEligibility('US', 'Austin, TX', 'onsite')).toBe('ineligible');
     expect(computeLocationEligibility('US', 'Denver, Colorado', 'hybrid')).toBe('ineligible');
+    // The 2026-12 card bug: radius town name + spelled-out state.
+    expect(computeLocationEligibility('US', 'Buckley AFB, Colorado', 'onsite')).toBe('ineligible');
+    expect(computeLocationEligibility('US', 'Buckley AFB, Colorado', 'unknown')).toBe('ineligible');
   });
 
   it('requires explicit US-remote phrasing for remote eligibility', () => {
@@ -134,7 +138,9 @@ describe('WA radius helpers', () => {
     expect(isWaRadiusLocation('Tacoma, Washington')).toBe(true);
     expect(isWaRadiusLocation('Tukwila')).toBe(true);
     expect(isWaRadiusLocation('King County, WA')).toBe(true);
-    expect(isWaRadiusLocation('Redmond')).toBe(true);
+    // Bare "Redmond" is ambiguous since the 2026-12 sweep (Redmond, OR).
+    expect(isWaRadiusLocation('Redmond, WA')).toBe(true);
+    expect(isWaRadiusLocation('Redmond')).toBe(false);
   });
 
   it('isWaRadiusLocation gates ambiguous city names behind WA context', () => {
@@ -147,6 +153,32 @@ describe('WA radius helpers', () => {
     expect(isWaRadiusLocation('Everett, MA')).toBe(false);
     expect(isWaRadiusLocation('Des Moines, WA')).toBe(true);
     expect(isWaRadiusLocation('Des Moines, IA')).toBe(false);
+    // 2026-12 sweep: further namesake collisions.
+    expect(isWaRadiusLocation('Bellevue, WA')).toBe(true);
+    expect(isWaRadiusLocation('Bellevue, NE')).toBe(false);
+    expect(isWaRadiusLocation('Kirkland, WA')).toBe(true);
+    expect(isWaRadiusLocation('Kirkland')).toBe(false); // Kirkland, QC
+  });
+
+  it('isWaRadiusLocation resolves state evidence over place names (Buckley AFB fix)', () => {
+    // "Buckley AFB, Colorado" matched the Buckley, WA town token and shipped
+    // to the dashboard as eligible. Explicit state evidence must win.
+    expect(isWaRadiusLocation('Buckley AFB, Colorado')).toBe(false);
+    expect(isWaRadiusLocation('Buckley, WA')).toBe(true);
+    expect(isWaRadiusLocation('Leavenworth, KS')).toBe(false);
+    // Employer names can carry state words next to a unique WA city — the
+    // unique-name carve-out keeps those matches.
+    expect(isWaRadiusLocation('Virginia Mason Hospital, Seattle')).toBe(true);
+  });
+
+  it('hasNonWaUsStateEvidence ignores English-word abbreviation traps', () => {
+    expect(hasNonWaUsStateEvidence('Buckley AFB, Colorado')).toBe(true);
+    expect(hasNonWaUsStateEvidence('Springfield, IL')).toBe(true);
+    expect(hasNonWaUsStateEvidence('Portland, OR')).toBe(true);
+    // 'in' / 'or' / 'me' as English words mid-prose don't count.
+    expect(hasNonWaUsStateEvidence('Help desk in the office')).toBe(false);
+    expect(hasNonWaUsStateEvidence('work here or there')).toBe(false);
+    expect(hasNonWaUsStateEvidence('Seattle, WA')).toBe(false);
   });
 
   it('isWaOutOfRadiusLocation catches the Tri-Cities and other WA cities', () => {
@@ -200,6 +232,11 @@ describe('passesLocationFilter (2026-11 WA semantics)', () => {
     expect(passesLocationFilter(makeJob('Portland, OR'), ['Washington'])).toBe(false);
     expect(passesLocationFilter(makeJob('New York, NY'), ['Washington'])).toBe(false);
     expect(passesLocationFilter(makeJob('Washington, DC'), ['Washington'])).toBe(false);
+    // 2026-12: the exact live card bug — "Buckley AFB, Colorado" used to pass
+    // as radius geography via the Buckley, WA town token.
+    expect(passesLocationFilter(makeJob('Buckley AFB, Colorado'), ['Washington', 'Remote'])).toBe(
+      false,
+    );
   });
 
   it('a flag-only remote claim cannot override out-of-radius geography', () => {

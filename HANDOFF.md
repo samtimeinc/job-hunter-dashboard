@@ -164,3 +164,11 @@ retarget:
   place — description-derived remote flags said "remote" about every DC
   on-site row. Only a location that itself says "remote" ("Remote —
   Washington, DC" = US-remote, DC HQ) bypasses that veto.
+- Place-name matching yields to explicit state evidence: `isWaRadiusLocation`
+  skips a radius-token match when the string carries non-WA state evidence
+  (`hasNonWaUsStateEvidence`) — "Buckley AFB, Colorado" used to match the
+  Buckley, WA town token and ship as `eligible` (a live card bug, 2026-12).
+  Truly-unique names (Seattle, Tacoma, Tukwila, …) survive that guard so
+  strings like "Virginia Mason Hospital, Seattle" still match; the remaining
+  known namesakes joined `AMBIGUOUS_RADIUS_NAMES` (Bellevue NE, Redmond OR,
+  Kirkland QC, …).
