@@ -41,9 +41,9 @@
 - ⛔ **Tracker REMOVED** — no `application_trackers` table, no statuses, no
   tracker routes/tools. The tank NEVER applies to jobs and NEVER records
   application statuses; `acknowledgedAt` is the shared "reviewed" stamp.
-- ✅ **Green baseline 2026-11-28**: `npm run typecheck` + root
+- ✅ **Green baseline 2026-12-17**: `npm run typecheck` + root
   `npx tsc -p tsconfig.json --noEmit` + `npm run lint` + `npm run build` +
-  `npm test -w server` (**133 tests, 8 files** — vitest is pinned to `src/`
+  `npm test -w server` (**143 tests, 10 files** — vitest is pinned to `src/`
   via `server/vitest.config.ts` so dist/ artifacts don't double-register).
 
 ---
@@ -80,7 +80,8 @@
 1. **Code** — `server/src/scrapers/targets.ts` (WA employer watchlist),
    `eligibility.ts` (WA radius/exclusion city lists + IT seniority bands +
    `EXCLUDED_SENIORITY` gate), `types.ts` (`passesLocationFilter`), scraper
-   query semantics (Adzuna `what_or`, USAJOBS per-keyword, Remotive
+   query semantics (Adzuna `what_or` + the WA→Seattle+80 km geo override in
+   `adzunaGeoQuery()`, USAJOBS per-keyword, Remotive
    customer-support+devops categories, Active Jobs DB title OR-expression).
 2. **Neon settings store** — keywords + locations are runtime data the scan
    reads every run. Reset via the `reset-targeting` maintenance task;
@@ -155,3 +156,11 @@ retarget:
 - date-fns everywhere; never Moment.
 - Location filter has ONE source of truth pair (types.ts permissive +
   eligibility.ts strict) sharing the same city lists — don't fork the lists.
+- Adzuna's US geocoder resolves `where=Washington` to **Washington, DC**
+  (its biggest "Washington" bucket). WA tokens go through `adzunaGeoQuery()`
+  → Seattle + 80 km instead (2026-12: the token was feeding the tank DC
+  help-desk rows). Separately, `passesLocationFilter` vetoes a flag-only
+  "remote" claim when the location string itself names an out-of-radius
+  place — description-derived remote flags said "remote" about every DC
+  on-site row. Only a location that itself says "remote" ("Remote —
+  Washington, DC" = US-remote, DC HQ) bypasses that veto.

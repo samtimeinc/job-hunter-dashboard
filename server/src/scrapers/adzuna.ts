@@ -161,6 +161,28 @@ function buildJobUrl(
   return `https://www.adzuna.com/au/search-jobs?ca=us&kw=${encodeURIComponent(job.title ?? '')}&refid=ads${job.id ? `&aid=${job.id}` : ''}`;
 }
 
+/**
+ * Map a settings-store location token to Adzuna `where`/`distance` params.
+ *
+ * Adzuna's US geocoder resolves "Washington" to Washington, **DC** — the DC
+ * metro is its biggest "Washington" bucket — so the settings token
+ * "Washington" was harvesting the wrong Washington entirely (2026-12: eight
+ * of the 23 active tank rows were DC help-desk ads, and Adzuna contributed
+ * ~zero WA-state rows). WA-state tokens therefore query an unambiguous geo
+ * that matches the tank's actual filter — the ~50-driving-mile Tukwila
+ * radius: Seattle + 80 km (Adzuna's `distance` is straight-line km from the
+ * `where` centre; verified against adzuna.com, which shares the API's
+ * geocoder). Anything else passes through unchanged — the location filter,
+ * not the query, is the gate.
+ */
+export function adzunaGeoQuery(token: string): { where: string; distance?: string } {
+  const t = token.trim().toLowerCase();
+  if (t === 'washington' || t === 'wa' || t === 'washington state') {
+    return { where: 'Seattle', distance: '80' };
+  }
+  return { where: token.trim() };
+}
+
 export async function scrapeAdzuna(
   keywords: string[],
   locations: string[],
@@ -199,7 +221,11 @@ export async function scrapeAdzuna(
             .join(','),
         );
         url.searchParams.set('content-type', 'application/json');
-        if (loc) url.searchParams.set('where', loc);
+        const geo = adzunaGeoQuery(loc);
+        if (geo.where) {
+          url.searchParams.set('where', geo.where);
+          if (geo.distance) url.searchParams.set('distance', geo.distance);
+        }
         return fetchJson<AdzunaResult>(url.toString());
       }),
     );
